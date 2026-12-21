@@ -18,22 +18,12 @@ The interface is available in **English** and **Bahasa Indonesia**.
 - **IDX to SRT** — Turn VobSub subtitles into text subtitles.
 - **SRT to SUP** — Turn text subtitles into Blu-ray image subtitles.
 - **All Subtitle Formats** — Convert between common subtitle formats.
-- **Adjust** — Shift subtitle timing, fix sync, and clean up the text.
-- **Translate** — Translate subtitles into another language.
-- **Compress** — Make video, audio, and image files smaller.
-- **Files** — Convert documents, spreadsheets, and images.
-- **Video** — Convert video and audio between popular formats.
-- **Link** — Paste a link and get the file, where the source allows it.
-
+- 
 Results can be previewed before downloading, sent straight to another tool, or downloaded together as one ZIP file.
 
 ## Supported Formats
 
 - **Subtitles:** SRT, ASS / SSA, WebVTT, SBV, MicroDVD, TXT, Blu-ray PGS (SUP), VobSub (IDX / SUB)
-- **Video:** MP4, MOV, MKV, WebM, AVI, FLV, WMV, M4V, 3GP, MPG, OGV, GIF
-- **Audio:** MP3, WAV, OGG, M4A, FLAC, AAC, Opus
-- **Images:** JPG, PNG, WebP, GIF, BMP, AVIF
-- **Files:** PDF, DOCX, TXT, MD, HTML, CSV, XLSX, JSON
 
 ## How to Use
 
@@ -47,7 +37,6 @@ New here? Press **Try sample** on the home page to see how it works.
 ## Why Subtune
 
 - **Free** — No account, no watermark, no waiting room.
-- **In your browser** — Nothing to install, works on phone and desktop.
 - **Simple** — Short labels, clear steps, no clutter.
 - **Connected tools** — Send a result to Adjust, Translate, Compress, or Video in one click.
 - **Two languages** — English and Bahasa Indonesia.
@@ -59,21 +48,18 @@ Your files are processed in your own browser. Subtune does not ask you to create
 Two features use the internet, only when you ask them to:
 
 - **Translate** sends the subtitle text for translation after you press the translate button.
-- **Link** fetches the link you paste.
 
 Some tools also need an internet connection the first time they are used, so the browser can load what they need.
 
 ## Requirements
 
 - A modern web browser (Chrome, Edge, Firefox, or Safari).
-- An internet connection for first-time tool loading, translation, and the Link tool.
-- Enough free memory for large video files. Very large files depend on your device.
-
+- An internet connection for first-time tool loading, translation.
+  
 ## Good to Know
 
 - Image subtitles (SUP / IDX) are read from pictures of text, so result quality depends on how clear the original subtitles are. Timing is kept accurate either way.
-- Some social platforms do not allow direct downloading from a browser. For those links, Subtune shows the post information and a shortcut to open the post.
-- Converting a document keeps the text and basic structure. Complex layouts may look simpler in the result.
+
 
 ---
 
