@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Subtune Focus — Konversi & Terjemahan Subtitle</title>
+<meta name="subtune-version" content="2026.12.21-zip-upload-fix">
 <meta name="description" content="Konversi SUP/VobSub ke SRT dengan OCR cepat dan terjemahan subtitle natural, langsung di browser.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -337,6 +338,16 @@ td .cue-text{width:100%;border:0;background:transparent;resize:vertical;font-wei
 @media(max-width:820px){.stat-grid{grid-template-columns:1fr 1fr}.test-item{grid-template-columns:1fr}.file-item{align-items:flex-start;flex-direction:column}}
 @media(max-width:520px){.stat-grid{grid-template-columns:1fr 1fr}.stat b{font-size:1.15rem}.panel{padding:14px}}
 
+
+/* Upload stabil di HP dan komputer */
+.file-input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.upload-status{margin-top:14px;border:3px solid var(--ink);border-radius:16px;background:#f3f3f3;padding:12px 14px;font-weight:800;line-height:1.45;overflow-wrap:anywhere;box-shadow:4px 4px 0 var(--ink)}
+.upload-status.warn{background:#fff7d6}
+.upload-status.error{background:#ffe3e3}
+.drop{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.drop.drag,.drop.over{background-color:#e2e2e2;transform:scale(1.02) rotate(-.5deg)}
+section{scroll-margin-top:150px}
+.toast{width:max-content;max-width:min(92vw,620px);text-align:center;line-height:1.4;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -423,9 +434,10 @@ td .cue-text{width:100%;border:0;background:transparent;resize:vertical;font-wei
     <div class="big-ic">♪</div>
     <p><strong data-i18n="dropHere">Tarik &amp; letakkan file subtitle di sini</strong></p>
     <p class="note" data-i18n="orClick">atau klik untuk memilih — bisa banyak file sekaligus</p>
-    <p class="note">SUP · IDX + SUB · SRT · ASS/SSA · WebVTT · SBV · MicroDVD SUB · TTML · TXT</p>
+    <p class="note">ZIP · SUP · IDX + SUB · SRT · ASS/SSA · WebVTT · SBV · MicroDVD SUB · TTML · TXT</p>
    </div>
-   <input type="file" id="fileInput" multiple class="hidden" accept=".srt,.ass,.ssa,.vtt,.sbv,.sub,.txt,.sup,.idx,.ttml,.xml">
+   <input type="file" id="fileInput" multiple class="file-input" accept=".zip,.gz,.srt,.ass,.ssa,.vtt,.sbv,.sub,.txt,.sup,.idx,.ttml,.xml,application/zip,application/x-zip-compressed,application/gzip">
+   <div id="uploadStatus" class="upload-status hidden" role="status" aria-live="polite"></div>
    <div id="fileList"></div>
 
    <div id="preflightPanel" class="panel hidden">
@@ -531,9 +543,10 @@ td .cue-text{width:100%;border:0;background:transparent;resize:vertical;font-wei
    <div class="drop" id="trDrop" tabindex="0" role="button">
     <div class="big-ic">♪</div>
     <p><strong data-i18n="trDropHere">Tarik subtitle teks di sini</strong></p>
-    <p class="note" data-i18n="trDropNote">SRT · ASS/SSA · VTT · SBV · MicroDVD · TTML · TXT. Untuk SUP/IDX, konversi dulu menjadi SRT.</p>
+    <p class="note" data-i18n="trDropNote">ZIP berisi SRT · ASS/SSA · VTT · SBV · MicroDVD · TTML · TXT. Untuk SUP/IDX, konversi dulu menjadi SRT.</p>
    </div>
-   <input type="file" id="trInput" class="hidden" accept=".srt,.ass,.ssa,.vtt,.sbv,.sub,.txt,.ttml,.xml">
+   <input type="file" id="trInput" multiple class="file-input" accept=".zip,.gz,.srt,.ass,.ssa,.vtt,.sbv,.sub,.txt,.ttml,.xml,application/zip,application/x-zip-compressed,application/gzip">
+   <div id="trUploadStatus" class="upload-status hidden" role="status" aria-live="polite"></div>
    <div class="row mt">
     <span class="note" id="trName" data-i18n="noFile">Belum ada file</span>
     <button class="btn ghost small" id="trSample" data-i18n="sample">Coba file contoh</button>
@@ -1963,7 +1976,7 @@ const I18N={
  show:"TAMPILKAN",filterAll:"Semua cue",filterLow:"Keyakinan rendah",filterFailed:"Gagal OCR",
  reocr:"OCR ulang yang lemah",download:"Unduh",
  trTitle:"Terjemahan Subtitle",trDropHere:"Tarik subtitle teks di sini",
- trDropNote:"SRT · ASS/SSA · VTT · SBV · MicroDVD · TTML · TXT. Untuk SUP/IDX, konversi dulu menjadi SRT.",
+ trDropNote:"ZIP berisi SRT · ASS/SSA · VTT · SBV · MicroDVD · TTML · TXT. Untuk SUP/IDX, konversi dulu menjadi SRT.",
  noFile:"Belum ada file",fromLang:"DARI",toLang:"KE",trStyle:"GAYA BAHASA",
  styleNatural:"Natural — dialog film",styleFormal:"Formal",styleCasual:"Santai",styleLiteral:"Harfiah",
  trPronoun:"KATA GANTI",pronounAuto:"Otomatis",trContext:"KONTEKS",
@@ -1979,6 +1992,22 @@ const I18N={
  ready:"Siap",checking:"Memeriksa…",error:"Gagal",preflight:"Pemeriksaan file",
  sampleCues:"Contoh cue gambar",testRunning:"Tes OCR berjalan…",
  chooseFile:"Pilih file dulu.",incompletePair:"Ada file IDX/SUB yang belum berpasangan.",
+ openingFiles:"Membuka file yang dipilih…",filesAdded:"{count} file subtitle ditambahkan.",
+ alreadyAdded:"{count} file sudah ada di daftar, jadi tidak diduplikat.",
+ zipOpened:"ZIP {name} dibuka: {count} file subtitle ditemukan.",
+ zipNoSubtitle:"ZIP {name} berhasil dibuka, tetapi tidak ada subtitle SUP, IDX+SUB, SRT, ASS, VTT, SBV, TTML, atau TXT di dalamnya.",
+ zipNoText:"ZIP {name} berhasil dibuka, tetapi isinya subtitle gambar SUP/IDX. Konversi dulu menjadi SRT di menu Konversi.",
+ unsupportedFile:"File {name} tidak didukung. Pilih subtitle langsung atau ZIP yang berisi subtitle.",
+ unsupportedArchive:"Arsip {name} belum bisa dibuka di browser. Gunakan ZIP, atau keluarkan subtitle dari RAR/7z lalu pilih file subtitle/ZIP-nya.",
+ zipEncrypted:"ZIP {name} terkunci kata sandi, jadi isinya tidak bisa dibaca.",
+ zipCorrupt:"ZIP {name} rusak atau tidak lengkap, jadi isinya tidak bisa dibaca.",
+ zipTooLarge:"ZIP {name} terlalu besar untuk dibuka aman di perangkat ini.",
+ zipUnsupportedMethod:"ZIP {name} memakai metode kompresi yang tidak didukung browser ini. Buat ulang sebagai ZIP biasa.",
+ zipTooDeep:"ZIP di dalam ZIP terlalu berlapis. Keluarkan subtitle ke ZIP paling luar.",
+ fileCheckFailed:"File {name} sudah ditambahkan, tetapi pemeriksaan gagal: {error}",
+ noTextSubtitle:"Tidak ada subtitle teks yang bisa dibaca dari pilihan itu.",
+ multipleTextFiles:"Ada {count} subtitle teks. Yang dipakai: {name}.",
+ uploadFailed:"File yang dipilih gagal dibuka: {error}",
  converting:"Mengonversi",ocrRunning:"OCR berjalan",loadingOcr:"Menyiapkan OCR",
  detectLanguage:"Mendeteksi bahasa dari contoh cue",done:"Selesai",cancelled:"Dibatalkan",
  eta:"sisa",perSecond:"gambar unik/detik",workers:"worker",language:"bahasa",
@@ -2015,7 +2044,7 @@ const I18N={
  show:"SHOW",filterAll:"All cues",filterLow:"Low confidence",filterFailed:"Failed OCR",
  reocr:"Re-OCR weak cues",download:"Download",
  trTitle:"Subtitle Translation",trDropHere:"Drag a text subtitle here",
- trDropNote:"SRT · ASS/SSA · VTT · SBV · MicroDVD · TTML · TXT. For SUP/IDX, convert to SRT first.",
+ trDropNote:"ZIP containing SRT · ASS/SSA · VTT · SBV · MicroDVD · TTML · TXT. For SUP/IDX, convert to SRT first.",
  noFile:"No file yet",fromLang:"FROM",toLang:"TO",trStyle:"STYLE",
  styleNatural:"Natural — film dialogue",styleFormal:"Formal",styleCasual:"Casual",styleLiteral:"Literal",
  trPronoun:"PRONOUNS",pronounAuto:"Automatic",trContext:"CONTEXT",
@@ -2031,6 +2060,22 @@ const I18N={
  ready:"Ready",checking:"Checking…",error:"Failed",preflight:"File check",
  sampleCues:"Sample image cues",testRunning:"Running OCR test…",
  chooseFile:"Choose a file first.",incompletePair:"An IDX/SUB file is missing its pair.",
+ openingFiles:"Opening the selected file…",filesAdded:"{count} subtitle file(s) added.",
+ alreadyAdded:"{count} file(s) were already in the list, so they were not duplicated.",
+ zipOpened:"ZIP {name} opened: {count} subtitle file(s) found.",
+ zipNoSubtitle:"ZIP {name} opened, but it contains no SUP, IDX+SUB, SRT, ASS, VTT, SBV, TTML, or TXT subtitle.",
+ zipNoText:"ZIP {name} opened, but it contains image subtitles (SUP/IDX). Convert them to SRT first in Convert.",
+ unsupportedFile:"{name} is not supported. Choose a subtitle file or a ZIP containing subtitles.",
+ unsupportedArchive:"{name} cannot be opened in the browser yet. Use ZIP, or extract the subtitle from RAR/7z and choose the subtitle/ZIP.",
+ zipEncrypted:"ZIP {name} is password-protected, so its contents cannot be read.",
+ zipCorrupt:"ZIP {name} is damaged or incomplete, so its contents cannot be read.",
+ zipTooLarge:"ZIP {name} is too large to open safely on this device.",
+ zipUnsupportedMethod:"ZIP {name} uses a compression method this browser does not support. Recreate it as a standard ZIP.",
+ zipTooDeep:"The ZIP is nested too deeply. Move the subtitle to the outer ZIP.",
+ fileCheckFailed:"{name} was added, but checking it failed: {error}",
+ noTextSubtitle:"No readable text subtitle was found in that selection.",
+ multipleTextFiles:"{count} text subtitles were found. Using: {name}.",
+ uploadFailed:"The selected file could not be opened: {error}",
  converting:"Converting",ocrRunning:"OCR running",loadingOcr:"Preparing OCR",
  detectLanguage:"Detecting language from sample cues",done:"Done",cancelled:"Cancelled",
  eta:"left",perSecond:"unique images/sec",workers:"workers",language:"language",
@@ -2057,9 +2102,9 @@ function loadScript(src){return new Promise((resolve,reject)=>{
  const script=document.createElement("script");script.src=src;
  script.onload=resolve;script.onerror=reject;document.head.appendChild(script);});}
 let toastTimer=null;
-function toast(message){const el=$("toast");el.textContent=message;el.classList.remove("hidden");
+function toast(message,ms=5200){const el=$("toast");el.textContent=message;el.classList.remove("hidden");
  requestAnimationFrame(()=>el.classList.add("show"));
- clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),3200);}
+ clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),ms);}
 function downloadBlob(blob,name){const url=URL.createObjectURL(blob);
  const a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(url),4000);toast(t("downloadStarted"));}
@@ -2068,7 +2113,7 @@ function showPage(page){
   $("page-"+name).classList.toggle("hidden",name!==page));
  document.querySelectorAll("#mainNav button").forEach(btn=>
   btn.classList.toggle("active",btn.dataset.page===page));
- window.scrollTo({top:0,behavior:"smooth"});}
+ window.scrollTo({top:0,behavior:"auto"});}
 const FORMAT_LABELS={sup:"SUP (PGS)",vobsub:"IDX + SUB (VobSub)",srt:"SRT",ass:"ASS / SSA",
  vtt:"WebVTT",sbv:"SBV",microdvd:"MicroDVD SUB",ttml:"TTML",txt:"TXT"};
 const HAVE_FORMATS=["sup","vobsub","srt","ass","vtt","sbv","microdvd","ttml","txt"];
@@ -2128,7 +2173,8 @@ function applyLanguage(lang){
  $("langId").classList.toggle("active",lang==="id");
  document.querySelectorAll("[data-i18n]").forEach(el=>{el.textContent=t(el.dataset.i18n);});
  renderTools();renderFileList();renderPreflight();renderResults();renderEditor();
- renderTranslateStats();renderTranslateTable();}
+ renderTranslateStats();renderTranslateTable();
+ if(typeof refreshUploadStatuses==="function")refreshUploadStatuses();}
 
 
 /* ---------- Konversi: file, pemeriksaan, proses, editor ---------- */
@@ -2136,7 +2182,7 @@ let convertFiles=[];let convertJobs=[];let selectedJobId=null;
 let convertResults=[];let editorResultId=null;let editorPage=0;
 let convertToken={cancelled:false};let converting=false;
 const inspectedCache=new Map();
-const fileKey=file=>`${file.name}|${file.size}|${file.lastModified}`;
+const fileKey=file=>`${file.name}|${file.size}|${file.lastModified}|${file._subtuneSource||""}`;
 function isProbablyBinary(buffer){
  const bytes=new Uint8Array(buffer.slice(0,4096));let zero=0,control=0;
  for(const b of bytes){if(b===0)zero++;if(b<9||(b>13&&b<32))control++;}
@@ -2170,15 +2216,328 @@ async function rebuildConvertJobs(){
  convertJobs=jobs;
  if(!convertJobs.some(j=>j.id===selectedJobId))selectedJobId=convertJobs[0]?.id||null;
  renderFileList();}
-async function addConvertFiles(fileList){
- const incoming=[...fileList].filter(file=>
-  ["srt","ass","ssa","vtt","sbv","sub","txt","sup","idx","ttml","xml"].includes(extName(file.name)));
- if(!incoming.length){toast(t("chooseFile"));return;}
- for(const file of incoming)
-  if(!convertFiles.some(f=>fileKey(f)===fileKey(file)))convertFiles.push(file);
+
+/* ---------- Upload: ZIP/GZIP dibuka otomatis, tanpa pesan menyesatkan ---------- */
+const CONVERT_EXTS=["srt","ass","ssa","vtt","sbv","sub","txt","sup","idx","ttml","xml"];
+const TEXT_EXTS=["srt","ass","ssa","vtt","sbv","sub","txt","ttml","xml"];
+function msg(key,vars={}){return t(key).replace(/\{(\w+)\}/g,(_,k)=>vars[k]??"");}
+function setUploadStatus(id,message,type="ok",key="",vars=null){
+ const el=$(id);if(!el)return;
+ el.textContent=message||"";
+ el.className="upload-status"+(message?"":" hidden")+(type==="error"?" error":type==="warn"?" warn":"");
+ el.dataset.msgKey=key||"";el.dataset.msgVars=vars?JSON.stringify(vars):"";}
+function refreshUploadStatuses(){
+ ["uploadStatus","trUploadStatus"].forEach(id=>{
+  const el=$(id);if(!el||!el.dataset.msgKey)return;
+  let vars={};try{vars=JSON.parse(el.dataset.msgVars||"{}");}catch(e){}
+  el.textContent=msg(el.dataset.msgKey,vars);});}
+function mimeForExt(ext){
+ return {srt:"text/plain",ass:"text/plain",ssa:"text/plain",vtt:"text/vtt",sbv:"text/plain",
+  sub:"application/octet-stream",txt:"text/plain",sup:"application/octet-stream",
+  idx:"text/plain",ttml:"application/ttml+xml",xml:"application/xml",zip:"application/zip"}[ext]||"application/octet-stream";}
+function safeEntryName(path){
+ const parts=String(path||"subtitle").replace(/\\/g,"/").split("/")
+  .filter(part=>part&&part!=="."&&part!=="..");
+ let name=parts.join("__").replace(/[\\/:*?"<>|\u0000-\u001F]/g,"_").trim()||"subtitle";
+ if(name.length>190){const ext=extName(name);name=name.slice(0,189-ext.length)+"."+ext;}
+ return name;}
+function renameFile(file,name){
+ const renamed=new File([file],name,{type:mimeForExt(extName(name)),
+  lastModified:file.lastModified||Date.now()});
+ if(file._subtuneSource)renamed._subtuneSource=file._subtuneSource;
+ return renamed;}
+function zipError(code){const e=new Error(code);e.code=code;return e;}
+async function sniffSelectedFile(file,allowedExts){
+ const ext=extName(file.name);
+ if(allowedExts.includes(ext))return{file,kind:"file"};
+ if(ext==="gz"||/gzip/i.test(file.type||""))return{file,kind:"gzip"};
+ if(ext==="zip"||/(?:application\/(?:x-)?zip|multipart\/x-zip)/i.test(file.type||""))
+  return{file,kind:"zip"};
+ if(ext==="rar"||ext==="7z")return{file,kind:"unsupported-archive"};
+ let header=new Uint8Array(0);
+ try{header=new Uint8Array(await file.slice(0,8).arrayBuffer());}catch(e){}
+ if(header.length>=4&&header[0]===0x50&&header[1]===0x4B&&
+    ((header[2]===0x03&&header[3]===0x04)||(header[2]===0x05&&header[3]===0x06)||
+     (header[2]===0x07&&header[3]===0x08)))return{file,kind:"zip"};
+ if(ext==="gz"||(header[0]===0x1F&&header[1]===0x8B))return{file,kind:"gzip"};
+ if(header[0]===0x50&&header[1]===0x47){
+  if(allowedExts.includes("sup"))return{file:renameFile(file,baseName(file.name)+".sup"),kind:"file"};
+  return{file,kind:"image"};}
+ try{
+  const sample=new TextDecoder("utf-8",{fatal:false})
+   .decode(await file.slice(0,65536).arrayBuffer());
+  let detected="";
+  if(/^\uFEFF?\s*WEBVTT\b/.test(sample))detected="vtt";
+  else if(/\[Script Info\]|\[V4\+? Styles\]|\[Events\]/i.test(sample))detected="ass";
+  else if(/#\s*VobSub index file/i.test(sample))detected="idx";
+  else if(/<tt[\s>]/i.test(sample))detected="ttml";
+  else if(/\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->/.test(sample))detected="srt";
+  if(detected&&allowedExts.includes(detected))
+   return{file:renameFile(file,baseName(file.name)+"."+detected),kind:"file"};
+  if(detected==="idx")return{file,kind:"image"};
+ }catch(e){}
+ return{file,kind:"unsupported"};}
+let crcTable=null;
+function crc32(bytes){
+ if(!crcTable){crcTable=new Uint32Array(256);
+  for(let n=0;n<256;n++){let c=n;
+   for(let k=0;k<8;k++)c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);
+   crcTable[n]=c>>>0;}}
+ let crc=0xFFFFFFFF;
+ for(let i=0;i<bytes.length;i++)crc=crcTable[(crc^bytes[i])&0xFF]^(crc>>>8);
+ return (crc^0xFFFFFFFF)>>>0;}
+async function decompressBytes(data,format,expectedSize){
+ if(typeof DecompressionStream==="undefined")throw zipError("zip-unsupported-method");
+ try{
+  const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream(format));
+  const buffer=await new Response(stream).arrayBuffer();
+  if(expectedSize!=null&&buffer.byteLength!==expectedSize)throw zipError("zip-corrupt");
+  return buffer;
+ }catch(e){if(e.code)throw e;throw zipError("zip-corrupt");}}
+function dosDateTime(date,time,fallback){
+ try{
+  const year=((date>>9)&0x7F)+1980,month=((date>>5)&0x0F)-1,day=date&0x1F;
+  const hour=(time>>11)&0x1F,minute=(time>>5)&0x3F,second=(time&0x1F)*2;
+  const value=Date.UTC(year,month,day,hour,minute,second);
+  return Number.isFinite(value)&&value>0?value:fallback;
+ }catch(e){return fallback;}}
+function parseZip64Extra(extra,entry){
+ let offset=0;
+ while(offset+4<=extra.length){
+  const tag=extra[offset]|(extra[offset+1]<<8);
+  const size=extra[offset+2]|(extra[offset+3]<<8);
+  const start=offset+4;
+  if(tag===0x0001){
+   let pos=start;
+   const read64=()=>{let value=0;
+    for(let i=7;i>=0;i--)value=value*256+extra[pos+i];
+    pos+=8;return value;};
+   if(entry.uncompressedSize===0xFFFFFFFF)entry.uncompressedSize=read64();
+   if(entry.compressedSize===0xFFFFFFFF)entry.compressedSize=read64();
+   if(entry.localOffset===0xFFFFFFFF)entry.localOffset=read64();
+  }
+  offset=start+size;}}
+async function extractZipNative(file,wantedExts){
+ const buffer=await file.arrayBuffer();
+ const bytes=new Uint8Array(buffer),view=new DataView(buffer);
+ if(bytes.length<22)throw zipError("zip-corrupt");
+ let eocd=-1;
+ const scanStart=Math.max(0,bytes.length-65557);
+ for(let i=bytes.length-22;i>=scanStart;i--){
+  if(view.getUint32(i,true)!==0x06054B50)continue;
+  const commentLength=view.getUint16(i+20,true);
+  if(i+22+commentLength===bytes.length){eocd=i;break;}}
+ if(eocd<0)throw zipError("zip-corrupt");
+ let disk=view.getUint16(eocd+4,true),cdDisk=view.getUint16(eocd+6,true);
+ let entryCount=view.getUint16(eocd+10,true);
+ let cdSize=view.getUint32(eocd+12,true),cdOffset=view.getUint32(eocd+16,true);
+ if(entryCount===0xFFFF||cdSize===0xFFFFFFFF||cdOffset===0xFFFFFFFF){
+  const locator=eocd-20;
+  if(locator<0||view.getUint32(locator,true)!==0x07064B50)throw zipError("zip-corrupt");
+  let recordOffset=0;
+  for(let i=7;i>=0;i--)recordOffset=recordOffset*256+bytes[locator+8+i];
+  if(recordOffset+56>bytes.length||view.getUint32(recordOffset,true)!==0x06064B50)
+   throw zipError("zip-corrupt");
+  const read64=pos=>{let value=0;
+   for(let i=7;i>=0;i--)value=value*256+bytes[pos+i];return value;};
+  disk=read64(recordOffset+16);cdDisk=read64(recordOffset+20);
+  entryCount=read64(recordOffset+32);cdSize=read64(recordOffset+40);
+  cdOffset=read64(recordOffset+48);}
+ if(disk||cdDisk)throw zipError("zip-corrupt");
+ if(entryCount>10000||cdOffset+cdSize>bytes.length)throw zipError("zip-too-large");
+ const allNames=[],wanted=[];
+ let offset=cdOffset;
+ for(let index=0;index<entryCount;index++){
+  if(offset+46>bytes.length||view.getUint32(offset,true)!==0x02014B50)
+   throw zipError("zip-corrupt");
+  const flags=view.getUint16(offset+8,true);
+  const method=view.getUint16(offset+10,true);
+  const time=view.getUint16(offset+12,true),date=view.getUint16(offset+14,true);
+  const crc=view.getUint32(offset+16,true);
+  let compressedSize=view.getUint32(offset+20,true);
+  let uncompressedSize=view.getUint32(offset+24,true);
+  const nameLength=view.getUint16(offset+28,true);
+  const extraLength=view.getUint16(offset+30,true);
+  const commentLength=view.getUint16(offset+32,true);
+  let localOffset=view.getUint32(offset+42,true);
+  const nameStart=offset+46,extraStart=nameStart+nameLength;
+  const next=extraStart+extraLength+commentLength;
+  if(next>bytes.length)throw zipError("zip-corrupt");
+  const nameBytes=bytes.subarray(nameStart,extraStart);
+  let name;
+  try{name=new TextDecoder("utf-8",{fatal:true}).decode(nameBytes);}
+  catch(e){name=new TextDecoder("windows-1252").decode(nameBytes);}
+  const entry={name,flags,method,time,date,crc,compressedSize,uncompressedSize,localOffset};
+  parseZip64Extra(bytes.subarray(extraStart,extraStart+extraLength),entry);
+  const cleanPath=name.replace(/\\/g,"/");
+  if(!cleanPath.endsWith("/")&&!cleanPath.startsWith("__MACOSX/")&&
+     !cleanPath.endsWith("/.DS_Store")){
+   allNames.push(name);
+   const ext=extName(cleanPath);
+   if(wantedExts.includes(ext))wanted.push(entry);}
+  offset=next;}
+ if(wanted.length>300)throw zipError("zip-too-large");
+ const totalSize=wanted.reduce((sum,entry)=>sum+(entry.uncompressedSize||0),0);
+ if(totalSize>600*1024*1024||wanted.some(entry=>entry.uncompressedSize>250*1024*1024))
+  throw zipError("zip-too-large");
+ const files=[];
+ for(const entry of wanted){
+  if(entry.flags&0x0001)throw zipError("zip-encrypted");
+  const local=entry.localOffset;
+  if(local+30>bytes.length||view.getUint32(local,true)!==0x04034B50)
+   throw zipError("zip-corrupt");
+  const localNameLength=view.getUint16(local+26,true);
+  const localExtraLength=view.getUint16(local+28,true);
+  const dataStart=local+30+localNameLength+localExtraLength;
+  const dataEnd=dataStart+entry.compressedSize;
+  if(dataStart>bytes.length||dataEnd>bytes.length)throw zipError("zip-corrupt");
+  const compressed=bytes.subarray(dataStart,dataEnd);
+  let data;
+  if(entry.method===0)data=compressed.slice().buffer;
+  else if(entry.method===8)data=await decompressBytes(compressed,"deflate-raw",entry.uncompressedSize);
+  else throw zipError("zip-unsupported-method");
+  const dataBytes=new Uint8Array(data);
+  if(dataBytes.length!==entry.uncompressedSize||crc32(dataBytes)!==entry.crc)
+   throw zipError("zip-corrupt");
+  const safeName=safeEntryName(entry.name);
+  const extracted=new File([data],safeName,{type:mimeForExt(extName(safeName)),
+   lastModified:dosDateTime(entry.date,entry.time,file.lastModified||Date.now())});
+  extracted._subtuneSource=file.name+"/"+entry.name;
+  files.push(extracted);}
+ return{files,allNames};}
+let jsZipPromise=null;
+async function loadJSZip(){
+ if(window.JSZip)return window.JSZip;
+ if(jsZipPromise)return jsZipPromise;
+ const urls=["https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js",
+  "https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"];
+ jsZipPromise=(async()=>{let last=null;
+  for(const url of urls){try{await loadScript(url);
+    if(window.JSZip)return window.JSZip;}catch(e){last=e;}}
+  jsZipPromise=null;throw last||new Error("jszip-load");})();
+ return jsZipPromise;}
+async function extractZipWithJSZip(file,wantedExts){
+ const JSZip=await loadJSZip();
+ const zip=await JSZip.loadAsync(file);
+ const entries=Object.values(zip.files).filter(entry=>!entry.dir&&
+  !entry.name.startsWith("__MACOSX/")&&!entry.name.endsWith("/.DS_Store"));
+ const allNames=entries.map(entry=>entry.name);
+ const wanted=entries.filter(entry=>wantedExts.includes(extName(entry.name)));
+ if(wanted.length>300)throw zipError("zip-too-large");
+ const files=[];
+ for(const entry of wanted){
+  const blob=await entry.async("blob");
+  if(blob.size>250*1024*1024)throw zipError("zip-too-large");
+  const safeName=safeEntryName(entry.name);
+  const extracted=new File([blob],safeName,{type:mimeForExt(extName(safeName)),
+   lastModified:entry.date?entry.date.getTime():(file.lastModified||Date.now())});
+  extracted._subtuneSource=file.name+"/"+entry.name;
+  files.push(extracted);}
+ return{files,allNames};}
+async function extractZip(file,wantedExts){
+ try{return await extractZipNative(file,wantedExts);}
+ catch(nativeError){
+  if(["zip-encrypted","zip-too-large"].includes(nativeError.code))throw nativeError;
+  try{return await extractZipWithJSZip(file,wantedExts);}
+  catch(fallbackError){
+   if(fallbackError.code)throw fallbackError;
+   throw nativeError;}}}
+async function gunzipSelectedFile(file){
+ const buffer=await decompressBytes(new Uint8Array(await file.arrayBuffer()),"gzip",null);
+ const innerName=file.name.replace(/\.gz$/i,"")||"subtitle.srt";
+ const extracted=new File([buffer],safeEntryName(innerName),
+  {type:mimeForExt(extName(innerName)),lastModified:file.lastModified||Date.now()});
+ extracted._subtuneSource=file.name+"/"+innerName;
+ return extracted;}
+function archiveErrorMessage(file,error){
+ const code=error&&error.code;
+ if(code==="zip-encrypted")return msg("zipEncrypted",{name:file.name});
+ if(code==="zip-too-large")return msg("zipTooLarge",{name:file.name});
+ if(code==="zip-unsupported-method")return msg("zipUnsupportedMethod",{name:file.name});
+ if(code==="zip-corrupt")return msg("zipCorrupt",{name:file.name});
+ return msg("uploadFailed",{error:(error&&error.message)||String(error)});}
+async function expandSelectedFiles(fileList,allowedExts,depth=0,state=null){
+ state=state||{files:[],notices:[],archives:0,imageFiles:0};
+ if(depth>3){state.notices.push(t("zipTooDeep"));return state;}
+ for(const original of [...fileList]){
+  try{
+   const sniffed=await sniffSelectedFile(original,allowedExts);
+   const file=sniffed.file;
+   if(sniffed.kind==="file"){state.files.push(file);continue;}
+   if(sniffed.kind==="zip"){
+    state.archives++;
+    const result=await extractZip(file,[...allowedExts,"zip","gz"]);
+    const imageCount=result.allNames.filter(name=>["sup","idx"].includes(extName(name))).length;
+    state.imageFiles+=imageCount;
+    if(!result.files.length){
+     state.notices.push(msg(!allowedExts.includes("sup")&&imageCount?"zipNoText":"zipNoSubtitle",
+      {name:file.name}));
+     continue;}
+    if(file._subtuneSource)result.files.forEach(child=>{
+     child._subtuneSource=file._subtuneSource+"/"+(child._subtuneSource||child.name);});
+    const before=state.files.length;
+    await expandSelectedFiles(result.files,allowedExts,depth+1,state);
+    const added=state.files.length-before;
+    if(added)state.notices.push(msg("zipOpened",{name:file.name,count:added}));
+    else if(!allowedExts.includes("sup")&&imageCount)
+     state.notices.push(msg("zipNoText",{name:file.name}));
+    continue;}
+   if(sniffed.kind==="gzip"){
+    const inner=await gunzipSelectedFile(file);
+    if(file._subtuneSource)
+     inner._subtuneSource=file._subtuneSource+"/"+(inner._subtuneSource||inner.name);
+    await expandSelectedFiles([inner],allowedExts,depth+1,state);
+    continue;}
+   if(sniffed.kind==="unsupported-archive"){
+    state.notices.push(msg("unsupportedArchive",{name:file.name}));continue;}
+   if(sniffed.kind==="image"){
+    state.imageFiles++;state.notices.push(file.name+" — "+t("imageNeedsConvert"));continue;}
+   state.notices.push(msg("unsupportedFile",{name:file.name}));
+  }catch(error){state.notices.push(archiveErrorMessage(original,error));}}
+ return state;}
+
+let convertAddQueue=Promise.resolve();
+function addConvertFiles(fileList){
+ const selected=[...fileList];
+ convertAddQueue=convertAddQueue.catch(()=>{}).then(()=>addConvertFilesNow(selected));
+ return convertAddQueue;}
+async function addConvertFilesNow(selected){
+ if(!selected.length)return;
+ setUploadStatus("uploadStatus",t("openingFiles"),"ok","openingFiles");
+ const expanded=await expandSelectedFiles(selected,CONVERT_EXTS);
+ const newFiles=[];let duplicates=0;
+ for(const file of expanded.files){
+  if(convertFiles.some(f=>fileKey(f)===fileKey(file))||
+     newFiles.some(f=>fileKey(f)===fileKey(file)))duplicates++;
+  else newFiles.push(file);}
+ convertFiles.push(...newFiles);
  await rebuildConvertJobs();
- const job=convertJobs.find(j=>j.kind==="sup"||j.kind==="vobsub")||convertJobs[0];
- if(job){selectedJobId=job.id;await inspectJob(job);renderFileList();renderPreflight();}}
+ const newKeys=new Set(newFiles.map(fileKey));
+ const isNewJob=j=>(j.file&&newKeys.has(fileKey(j.file)))||
+   (j.idxFile&&newKeys.has(fileKey(j.idxFile)))||
+   (j.subFile&&newKeys.has(fileKey(j.subFile)));
+ const job=convertJobs.find(j=>isNewJob(j)&&(j.kind==="sup"||j.kind==="vobsub"))||
+  convertJobs.find(isNewJob)||
+  convertJobs.find(j=>j.id===selectedJobId)||
+  convertJobs.find(j=>j.kind==="sup"||j.kind==="vobsub")||convertJobs[0];
+ let inspected=null;
+ if(job){selectedJobId=job.id;inspected=await inspectJob(job);
+  renderFileList();renderPreflight();}
+ for(const textJob of convertJobs.filter(j=>isNewJob(j)&&j.kind==="text").slice(0,30))
+  await inspectJob(textJob);
+ renderFileList();renderPreflight();
+ const messages=[];
+ if(newFiles.length)messages.push(msg("filesAdded",{count:newFiles.length}));
+ if(duplicates)messages.push(msg("alreadyAdded",{count:duplicates}));
+ messages.push(...expanded.notices);
+ if(job&&job.kind==="incomplete")messages.push(t("needPair"));
+ if(inspected&&inspected.error)
+  messages.push(msg("fileCheckFailed",{name:job.name,error:inspected.error}));
+ const uniqueMessages=[...new Set(messages.filter(Boolean))];
+ const type=(!newFiles.length&&!duplicates)||(inspected&&inspected.error)?"error":
+  expanded.notices.length||duplicates?"warn":"ok";
+ setUploadStatus("uploadStatus",uniqueMessages.join(" "),type);
+ if(uniqueMessages.length)toast(uniqueMessages[0]);}
 function jobSize(job){
  if(job.kind==="vobsub")return job.idxFile.size+job.subFile.size;
  return job.file?.size||0;}
@@ -2323,22 +2682,29 @@ function outputNameFor(job,target){
  return baseName(job.name.replace(/\.idx\/\.sub$/i,""))+"."+suffix;}
 async function convertAll(){
  if(converting)return;
- if(!convertJobs.length){toast(t("chooseFile"));return;}
- if(convertJobs.some(j=>j.kind==="incomplete")){toast(t("incompletePair"));return;}
+ if(!convertJobs.length){
+  setUploadStatus("uploadStatus",t("chooseFile"),"warn","chooseFile");
+  toast(t("chooseFile"));$("dropZone").scrollIntoView({block:"center"});return;}
+ const jobsToConvert=convertJobs.filter(j=>j.kind!=="incomplete");
+ const failures=convertJobs.filter(j=>j.kind==="incomplete")
+  .map(j=>j.name+" — "+t("needPair"));
+ if(!jobsToConvert.length){toast(t("incompletePair"));return;}
  converting=true;convertToken={cancelled:false};
  $("convertBtn").disabled=true;$("cancelBtn").classList.remove("hidden");
  $("convProgress").classList.remove("hidden");convertResults=[];renderResults();
  const target=$("targetSel").value;
  try{
-  for(let jobIndex=0;jobIndex<convertJobs.length;jobIndex++){
-   const job=convertJobs[jobIndex];
+  for(let jobIndex=0;jobIndex<jobsToConvert.length;jobIndex++){
+   const job=jobsToConvert[jobIndex];
+   const jobProgress=fraction=>{
+    const percent=((jobIndex+fraction)/jobsToConvert.length)*100;
+    $("convBar").value=percent;};
    const inspected=await inspectJob(job);
-   if(!inspected?.parsed)throw new Error(inspected?.error||"parse-failed");
+   if(!inspected?.parsed){
+    failures.push(job.name+" — "+(inspected?.error||"parse-failed"));
+    jobProgress(1);continue;}
    const parsed=inspected.parsed;
    let cues,ocrStats=null,sourceImageCues=null,ocrOpts=null;
-   const jobProgress=fraction=>{
-    const percent=((jobIndex+fraction)/convertJobs.length)*100;
-    $("convBar").value=percent;};
    jobProgress(0.02);
    $("convStatus").textContent=`${t("converting")} ${job.name}`;
    if(target==="sup"&&job.kind==="sup"&&
@@ -2376,7 +2742,7 @@ async function convertAll(){
     removeEmpty:!$("optIncludeFailed").checked,removeSDH:$("optRemoveSdh").checked,
     wrap:$("optWrap").checked,maxChars:42});
    cues=normalized.cues;
-   if(!cues.length)throw new Error("no-cues");
+   if(!cues.length){failures.push(job.name+" — no-cues");jobProgress(1);continue;}
    let blob;
    if(target==="sup"){
     const[resW,resH]=$("supRes").value.split("x").map(Number);
@@ -2387,7 +2753,11 @@ async function convertAll(){
     report:normalized.report,ocrStats,sourceImageCues,ocrOpts,
     validation:validateCues(cues)});
    jobProgress(1);renderResults();}
-  $("convBar").value=100;$("convStatus").textContent=t("done");
+  $("convBar").value=100;
+  if(!convertResults.length&&failures.length)throw new Error(failures.join("; "));
+  $("convStatus").textContent=failures.length?
+   t("done")+" · "+t("error")+": "+failures.join("; "):t("done");
+  if(failures.length)toast($("convStatus").textContent);
   if(convertResults[0])openEditor(convertResults[0].id);
  }catch(e){
   $("convStatus").textContent=e.message==="cancelled"?t("cancelled"):(t("error")+": "+e.message);
@@ -2508,10 +2878,13 @@ async function reocrWeak(){
  finally{$("reocrBtn").disabled=false;}}
 async function downloadAllResults(){
  try{
-  if(!window.JSZip)await loadScript("https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js");
-  const zip=new JSZip();
+  await loadJSZip();
+  const zip=new JSZip();const usedNames=new Map();
   for(const result of convertResults){regenerateResult(result);
-   zip.file(result.outputName,result.blob);}
+   const seen=usedNames.get(result.outputName)||0;
+   usedNames.set(result.outputName,seen+1);
+   const outputName=seen?baseName(result.outputName)+" ("+(seen+1)+")."+extName(result.outputName):result.outputName;
+   zip.file(outputName,result.blob);}
   downloadBlob(await zip.generateAsync({type:"blob"}),"subtune-results.zip");
  }catch(e){toast(t("zipFailed"));}}
 
@@ -2525,14 +2898,42 @@ function setTranslateCues(cues,name){
  trNameValue=name||"subtitle.srt";trPage=0;trStatsData=null;
  $("trName").textContent=trNameValue;
  renderTranslateStats();renderTranslateTable();}
+let trAddQueue=Promise.resolve();
+function loadTranslateFiles(fileList){
+ const selected=[...fileList];
+ trAddQueue=trAddQueue.catch(()=>{}).then(()=>loadTranslateFilesNow(selected));
+ return trAddQueue;}
+async function loadTranslateFilesNow(selected){
+ if(!selected.length)return;
+ setUploadStatus("trUploadStatus",t("openingFiles"),"ok","openingFiles");
+ const expanded=await expandSelectedFiles(selected,TEXT_EXTS);
+ const candidates=expanded.files.slice().sort((a,b)=>a.name.localeCompare(b.name));
+ let sawImage=expanded.imageFiles>0;
+ for(const file of candidates){
+  if(["sup","idx"].includes(extName(file.name))){sawImage=true;continue;}
+  try{
+   const buffer=await file.arrayBuffer();
+   if(isProbablyBinary(buffer)){sawImage=true;continue;}
+   const parsed=parseTextSubtitle(buffer,file.name,+$("fpsInput").value||23.976);
+   if(!parsed.cues.length)continue;
+   setTranslateCues(parsed.cues,file.name);
+   const messages=[...expanded.notices];
+   if(candidates.length>1)
+    messages.push(msg("multipleTextFiles",{count:candidates.length,name:file.name}));
+   messages.push(msg("filesAdded",{count:1})+" "+file.name);
+   const uniqueMessages=[...new Set(messages.filter(Boolean))];
+   setUploadStatus("trUploadStatus",uniqueMessages.join(" "),
+    expanded.notices.length?"warn":"ok");
+   toast(uniqueMessages[uniqueMessages.length-1]);
+   return;
+  }catch(error){expanded.notices.push(file.name+" — "+(error.message||String(error)));}}
+ const messages=[...expanded.notices];
+ if(!messages.length)messages.push(sawImage?t("imageNeedsConvert"):t("noTextSubtitle"));
+ const uniqueMessages=[...new Set(messages.filter(Boolean))];
+ setUploadStatus("trUploadStatus",uniqueMessages.join(" "),"error");
+ toast(uniqueMessages[0]);}
 async function loadTranslateFile(file){
- if(!file)return;
- if(["sup","idx"].includes(extName(file.name))){toast(t("imageNeedsConvert"));return;}
- const buffer=await file.arrayBuffer();
- if(isProbablyBinary(buffer)){toast(t("imageNeedsConvert"));return;}
- const parsed=parseTextSubtitle(buffer,file.name,+$("fpsInput").value||23.976);
- if(!parsed.cues.length){toast(t("error"));return;}
- setTranslateCues(parsed.cues,file.name);}
+ return loadTranslateFiles(file?[file]:[]);}
 function renderTranslateStats(){
  const wrap=$("trStats");if(!wrap)return;
  if(!trOriginal.length){wrap.innerHTML="";return;}
@@ -2613,15 +3014,36 @@ function translatedOutput(){
  return{...written,cues:normalized.cues,
   name:baseName(trNameValue||"subtitle")+"."+lang+"."+written.ext};}
 /* ---------- Inisialisasi ---------- */
+let dropGuardInstalled=false;
 function setupDrop(zone,input,onFiles){
- zone.onclick=()=>input.click();
- zone.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();input.click();}};
+ const handleFiles=files=>{
+  const selected=[...files].filter(Boolean);
+  if(!selected.length)return;
+  Promise.resolve(onFiles(selected)).catch(error=>{
+   toast(msg("uploadFailed",{error:(error&&error.message)||String(error)}));});};
+ const openPicker=()=>{try{input.click();}
+  catch(error){toast(msg("uploadFailed",{error:error.message||String(error)}));}};
+ zone.onclick=e=>{
+  if(e.target.closest("button,a,select,input,textarea,label"))return;
+  openPicker();};
+ zone.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openPicker();}};
  ["dragenter","dragover"].forEach(name=>zone.addEventListener(name,e=>{
-  e.preventDefault();zone.classList.add("drag");}));
+  e.preventDefault();zone.classList.add("drag","over");}));
  ["dragleave","drop"].forEach(name=>zone.addEventListener(name,e=>{
-  e.preventDefault();zone.classList.remove("drag");}));
- zone.addEventListener("drop",e=>onFiles(e.dataTransfer.files));
- input.onchange=()=>{onFiles(input.files);input.value="";};}
+  e.preventDefault();zone.classList.remove("drag","over");}));
+ zone.addEventListener("drop",e=>{
+  let files=[...(e.dataTransfer.files||[])];
+  if(!files.length&&e.dataTransfer.items)
+   files=[...e.dataTransfer.items].map(item=>item.getAsFile&&item.getAsFile()).filter(Boolean);
+  handleFiles(files);});
+ input.onchange=()=>{
+  const selected=[...input.files];
+  input.value="";
+  handleFiles(selected);};
+ if(!dropGuardInstalled){
+  dropGuardInstalled=true;
+  ["dragover","drop"].forEach(name=>
+   window.addEventListener(name,e=>e.preventDefault()));}}
 function init(){
  fillSelect($("haveSel"),HAVE_FORMATS.map(v=>[v,FORMAT_LABELS[v]]),"sup");
  fillSelect($("wantSel"),WANT_FORMATS.map(v=>[v,FORMAT_LABELS[v]]),"srt");
@@ -2655,6 +3077,7 @@ function init(){
  $("clearConvert").onclick=async()=>{
   convertFiles=[];convertJobs=[];convertResults=[];selectedJobId=null;editorResultId=null;
   inspectedCache.clear();await terminateOcrPool();
+  setUploadStatus("uploadStatus","");
   renderFileList();renderPreflight();renderResults();renderEditor();
   $("convProgress").classList.add("hidden");};
  $("downloadAll").onclick=downloadAllResults;
@@ -2665,7 +3088,7 @@ function init(){
   const result=convertResults.find(r=>String(r.id)===String(editorResultId));
   if(result){regenerateResult(result);downloadBlob(result.blob,result.outputName);}};
  $("reocrBtn").onclick=reocrWeak;
- setupDrop($("trDrop"),$("trInput"),files=>loadTranslateFile(files[0]));
+ setupDrop($("trDrop"),$("trInput"),files=>loadTranslateFiles(files));
  $("trSample").onclick=()=>{
   const parsed=parseTextSubtitle(new TextEncoder().encode(sampleSrt()).buffer,
    "contoh-dialog.srt",23.976);
@@ -2684,6 +3107,7 @@ function init(){
   await addConvertFiles([file]);showPage("convert");toast(t("sentToConvert"));};
  $("trReset").onclick=()=>{
   trOriginal=[];trTranslated=[];trNameValue="";trStatsData=null;
+  setUploadStatus("trUploadStatus","");
   $("trName").textContent=t("noFile");$("trProgress").classList.add("hidden");
   renderTranslateStats();renderTranslateTable();};
  $("trFilter").onchange=()=>{trPage=0;renderTranslateTable();};
