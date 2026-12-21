@@ -463,9 +463,9 @@ section{scroll-margin-top:150px}
     <div class="field"><label class="lab" for="ocrLang" data-i18n="ocrLang">BAHASA OCR (SUP / IDX)</label><select id="ocrLang"></select></div>
     <div class="field"><label class="lab" for="ocrMode" data-i18n="ocrMode">MODE OCR</label>
      <select id="ocrMode">
-      <option value="fast" data-i18n="ocrFast">Cepat — lembar besar</option>
-      <option value="balanced" selected data-i18n="ocrBalanced">Seimbang — disarankan</option>
-      <option value="accurate" data-i18n="ocrAccurate">Akurat — satu per satu</option>
+      <option value="fast" data-i18n="ocrFast">Sangat cepat — lembar besar</option>
+      <option value="balanced" selected data-i18n="ocrBalanced">Cepat + akurat — disarankan</option>
+      <option value="accurate" data-i18n="ocrAccurate">Akurat maksimum — verifikasi cue lemah</option>
      </select></div>
     <div class="field"><label class="lab" for="ocrWorkers" data-i18n="ocrWorkers">WORKER OCR</label>
      <select id="ocrWorkers">
@@ -497,7 +497,7 @@ section{scroll-margin-top:150px}
     </div>
    </details>
 
-   <p class="note mt" data-i18n="ocrNote">SUP/IDX dibaca dengan OCR di perangkat ini. Gambar duplikat hanya dibaca sekali, beberapa cue digabung dalam satu lembar OCR, dan worker berjalan paralel. Internet diperlukan saat model bahasa pertama kali diunduh.</p>
+   <p class="note mt" data-i18n="ocrNote">SUP/IDX dibaca dengan OCR di perangkat ini. Mask teks dibuat lembut, skala mengikuti tinggi baris, gambar duplikat hanya dibaca sekali, sheet diurutkan agar padat, worker berjalan paralel, dan hanya cue lemah yang diverifikasi ulang. Internet diperlukan saat model bahasa pertama kali diunduh.</p>
    <div class="row mt">
     <button class="btn" id="convertBtn" data-i18n="convertNow">Konversi sekarang</button>
     <button class="btn ghost hidden" id="cancelBtn" data-i18n="cancel">Batal</button>
@@ -636,46 +636,102 @@ function fmtClock(ms){ms=Math.max(0,Math.round(ms||0));const s=Math.floor(ms/100
  return h?`${h}:${pad(m)}:${pad(ss)}`:`${m}:${pad(ss)}`;}
 function fmtTime(ms,sep=","){ms=Math.max(0,Math.round(ms||0));const h=Math.floor(ms/3600000),m=Math.floor(ms%3600000/60000),
  s=Math.floor(ms%60000/1000),mmm=ms%1000;return `${pad(h)}:${pad(m)}:${pad(s)}${sep}${pad(mmm,3)}`;}
-function fmtAssTime(ms){ms=Math.max(0,Math.round(ms||0));const h=Math.floor(ms/3600000),m=Math.floor(ms%3600000/60000),
- s=Math.floor(ms%60000/1000),cs=Math.floor(ms%1000/10);return `${h}:${pad(m)}:${pad(s)}.${pad(cs)}`;}
-function parseTimecode(str){
- if(str==null)return NaN;const s=String(str).trim().replace(",",".");
- let m=s.match(/^(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?$/);
- if(m){const frac=(m[4]||"0").padEnd(3,"0");return ((+m[1]||0)*3600+(+m[2])*60+(+m[3]))*1000+(+frac);}
- m=s.match(/^(\d+(?:\.\d+)?)s?$/);if(m)return Math.round(parseFloat(m[1])*1000);
+function fmtAssTime(ms){const totalCs=Math.max(0,Math.round((ms||0)/10));
+ const h=Math.floor(totalCs/360000),m=Math.floor(totalCs%360000/6000),
+ s=Math.floor(totalCs%6000/100),cs=totalCs%100;
+ return `${h}:${pad(m)}:${pad(s)}.${pad(cs)}`;}
+function parseTimecode(str,fps=25){
+ if(str==null)return NaN;
+ const s=String(str).trim().replace(/\s+/g,"");
+ let m=s.match(/^(?:(\d+):)?(\d{1,2}):(\d{1,2})[:;](\d{1,2})$/);
+ if(m){const rate=+fps||25;
+  return ((+m[1]||0)*3600+(+m[2])*60+(+m[3]))*1000+Math.round((+m[4])/rate*1000);}
+ m=s.match(/^(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[,.](\d{1,3}))?$/);
+ if(m){const frac=(m[4]||"0").padEnd(3,"0");
+  return ((+m[1]||0)*3600+(+m[2])*60+(+m[3]))*1000+(+frac);}
+ m=s.match(/^(\d+(?:[.,]\d+)?)(ms|s|m|h|f|t)?$/i);
+ if(m){const value=parseFloat(m[1].replace(",","."));
+  const unit=(m[2]||"s").toLowerCase();
+  const mult=unit==="ms"?1:unit==="m"?60000:unit==="h"?3600000:
+   unit==="f"?1000/(+fps||25):unit==="t"?1000:1000;
+  return Math.round(value*mult);}
  return NaN;}
+function scoreDecodedText(text){
+ let score=0;
+ for(const ch of String(text||"")){
+  const cp=ch.codePointAt(0);
+  if(cp===0xFFFD)score-=24;
+  else if(cp<32&&cp!==9&&cp!==10&&cp!==13)score-=12;
+  else if(cp>=0x400&&cp<=0x52F)score+=5; /* Cyrillic */
+  else if((cp>=0x370&&cp<=0x3FF)||(cp>=0x590&&cp<=0x8FF)||
+   (cp>=0x900&&cp<=0x97F)||(cp>=0xE00&&cp<=0xE7F))score+=5;
+  else if((cp>=0x3040&&cp<=0x30FF)||(cp>=0x3400&&cp<=0x9FFF)||
+   (cp>=0xAC00&&cp<=0xD7AF))score+=5;
+  else if(cp>=0xC0&&cp<=0x24F)score+=2;
+  else if(/[\p{L}\p{N}]/u.test(ch))score+=3;
+  else if(/\s/.test(ch)||".,!?;:'\"-()[]".includes(ch))score+=1;
+  else if(cp>127)score-=1;}
+ return score;}
 function decodeTextBuffer(buffer){
  const bytes=new Uint8Array(buffer);
+ if(bytes.length>=4&&bytes[0]===0xFF&&bytes[1]===0xFE&&bytes[2]===0&&bytes[3]===0)
+  return new TextDecoder("utf-32le").decode(bytes);
+ if(bytes.length>=4&&bytes[0]===0&&bytes[1]===0&&bytes[2]===0xFE&&bytes[3]===0xFF)
+  return new TextDecoder("utf-32be").decode(bytes);
  if(bytes.length>=2&&bytes[0]===0xFF&&bytes[1]===0xFE)return new TextDecoder("utf-16le").decode(bytes);
  if(bytes.length>=2&&bytes[0]===0xFE&&bytes[1]===0xFF)return new TextDecoder("utf-16be").decode(bytes);
  if(bytes.length>=3&&bytes[0]===0xEF&&bytes[1]===0xBB&&bytes[2]===0xBF)
   return new TextDecoder("utf-8").decode(bytes.subarray(3));
  /* Deteksi UTF-16 tanpa BOM dari pola byte nol. */
- if(bytes.length>40){let odd=0,even=0;const n=Math.min(bytes.length,2000);
+ if(bytes.length>40){let odd=0,even=0;const n=Math.min(bytes.length,4000);
   for(let i=0;i<n;i+=2){if(bytes[i]===0)even++;if(bytes[i+1]===0)odd++;}
   if(odd>n/8&&even<n/40)return new TextDecoder("utf-16le").decode(bytes);
   if(even>n/8&&odd<n/40)return new TextDecoder("utf-16be").decode(bytes);}
  try{return new TextDecoder("utf-8",{fatal:true}).decode(bytes);}
- catch(e){try{return new TextDecoder("windows-1252").decode(bytes);}
-  catch(_){return new TextDecoder("utf-8").decode(bytes);}}}
-function decodeEntities(s){return String(s||"")
- .replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">")
- .replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'")
- .replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(+n))
- .replace(/&#x([0-9a-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16)));}
+ catch(e){
+  /* File lama sering memakai encoding regional. Nilai sampel kecil saja,
+     lalu decode penuh dengan kandidat terbaik agar tetap cepat. */
+  const sample=bytes.subarray(0,Math.min(bytes.length,65536));
+  const candidates=["windows-1252","windows-1250","windows-1251","windows-1254",
+   "windows-1256","windows-1255","windows-874","shift_jis","euc-kr","gbk","big5"];
+  let best="windows-1252",bestScore=-Infinity;
+  for(const enc of candidates){try{
+    const text=new TextDecoder(enc).decode(sample);
+    const score=scoreDecodedText(text);
+    if(score>bestScore){bestScore=score;best=enc;}}catch(_){}}
+  try{return new TextDecoder(best).decode(bytes);}
+  catch(_){
+   /* Fallback manual windows-1252 bila TextDecoder tidak mendukung labelnya. */
+   const map={128:8364,130:8218,131:402,132:8222,133:8230,134:8224,135:8225,
+    136:710,137:8240,138:352,139:8249,140:338,142:381,145:8216,146:8217,
+    147:8220,148:8221,149:8226,150:8211,151:8212,152:732,153:8482,
+    154:353,155:8250,156:339,158:382,159:376};
+   let out="";for(const b of bytes)out+=String.fromCodePoint(map[b]||b);
+   return out;}}}
+function decodeEntities(s){
+ const fromCode=(n,radix)=>{const cp=parseInt(n,radix);
+  return Number.isFinite(cp)&&cp>=0&&cp<=0x10FFFF?String.fromCodePoint(cp):"";};
+ return String(s||"")
+  .replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<")
+  .replace(/&gt;/gi,">").replace(/&quot;/gi,'"')
+  .replace(/&#39;|&apos;/gi,"'")
+  .replace(/&#(\d+);/g,(_,n)=>fromCode(n,10))
+  .replace(/&#x([0-9a-f]+);/gi,(_,n)=>fromCode(n,16));}
 function cleanCueText(text){
  let s=decodeEntities(String(text??"")).normalize("NFC")
   .replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n")
-  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g,"")
+  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200D\uFEFF]/g,"").replace(/\u00A0/g," ")
   .replace(/\\N/g,"\n").replace(/\\h/g," ");
  const lines=s.split("\n").map(line=>line.replace(/[\t ]+/g," ").trim()).filter(Boolean);
  return lines.join("\n").trim();}
-function stripFormatting(s){return cleanCueText(String(s||"").replace(/<[^>]+>/g,""));}
-function removeSdh(text){
- return cleanCueText(text).split("\n").map(line=>{
-  let out=line.replace(/\[[^\]]{1,80}\]/g,"").replace(/\([^)]{1,80}\)/g,"")
-   .replace(/^[A-Z][A-Z0-9 .'-]{1,30}:\s*/,"").replace(/\s+/g," ").trim();
-  return out;}).filter(Boolean).join("\n");}
+function stripFormatting(s){
+ let out=String(s||"").replace(/<br\s*\/?>/gi,"\n")
+  .replace(/<rt\b[^>]*>[\s\S]*?<\/rt>/gi,"")
+  .replace(/<v(?:\.[^>\s]+)?\s+([^>]+)>/gi,(_,name)=>name.trim()+": ")
+  .replace(/<\/v>/gi,"")
+  .replace(/<\d{1,2}:\d{2}(?::\d{2})?[,.]\d{1,3}>/g,"")
+  .replace(/<[^>]+>/g,"");
+ return cleanCueText(out);}
 const BREAK_PENALTY_WORDS=new Set(("a an the and or but if then else when while of to in on at for with from by as is are was were be been " +
  "dan atau tetapi tapi jika kalau ketika saat di ke dari untuk dengan pada yang adalah ini itu akan sudah belum tidak").split(" "));
 function wrapOneLine(text,maxChars){
@@ -769,17 +825,33 @@ function cueStats(cues){const list=cues||[];return{count:list.length,
  chars:list.reduce((s,c)=>s+plainText(c.text).length,0)};}
 
 /* ---------- Parser subtitle teks ---------- */
+const TIMED_LINE_RE=/(\d+:\d{2}:\d{2}(?:[,.]\d{1,3}|:\d{1,2})|\d{1,2}:\d{2}[,.]\d{1,3})\s*-->\s*(\d+:\d{2}:\d{2}(?:[,.]\d{1,3}|:\d{1,2})|\d{1,2}:\d{2}[,.]\d{1,3})/;
+function timedBodyToCue(body){
+ let s=String(body||"")
+  .replace(/<v(?:\.[^>\s]+)?\s+([^>]+)>/gi,(_,name)=>name.trim()+": ")
+  .replace(/<\/v>/gi,"")
+  .replace(/<\d{1,2}:\d{2}(?::\d{2})?[,.]\d{1,3}>/g,"")
+  .replace(/<(\/?)(?:c|lang|ruby|rt)(?:\.[^>\s]+)?(?:\s[^>]*)?>/gi,"")
+  .replace(/<(?!\/?(?:i|b|u)\b)[^>]+>/gi,"");
+ return cleanCueText(s);}
 function parseTimedBlocks(text){
- const clean=String(text||"").replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n");
- const blocks=clean.split(/\n{2,}/);const cues=[];
- for(const block of blocks){const lines=block.split("\n").map(l=>l.trimEnd()).filter(l=>l.trim()!=="");
-  if(!lines.length)continue;
-  if(/^(WEBVTT|NOTE|STYLE|REGION)\b/i.test(lines[0]))continue;
-  let ti=lines.findIndex(l=>/-->/.test(l));if(ti<0)continue;
-  const m=lines[ti].match(/(\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}|\d{1,2}:\d{2}[,.]\d{1,3})\s*-->\s*(\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}|\d{1,2}:\d{2}[,.]\d{1,3})/);
-  if(!m)continue;
-  const body=lines.slice(ti+1).join("\n");
-  cues.push({start:parseTimecode(m[1]),end:parseTimecode(m[2]),text:cleanCueText(body)});}
+ const lines=String(text||"").replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n").split("\n");
+ const cues=[];let i=0;
+ const isTiming=idx=>idx<lines.length&&TIMED_LINE_RE.test(lines[idx]);
+ while(i<lines.length){
+  const m=lines[i].match(TIMED_LINE_RE);
+  if(!m){i++;continue;}
+  const body=[];i++;
+  while(i<lines.length){
+   const line=lines[i];
+   if(!line.trim()){i++;break;}
+   if(isTiming(i))break;
+   if(/^\d+$/.test(line.trim())&&isTiming(i+1))break;
+   if(/^(WEBVTT|NOTE|STYLE|REGION)\b/i.test(line))break;
+   body.push(line);i++;}
+  const cue={start:parseTimecode(m[1]),end:parseTimecode(m[2]),
+   text:timedBodyToCue(body.join("\n"))};
+  if(isFinite(cue.start)&&isFinite(cue.end))cues.push(cue);}
  return cues;}
 function assTextToCue(text){
  let s=String(text||"");
@@ -802,36 +874,109 @@ function parseASS(text){
    if(ch===","&&fieldIdx<fields.length-1){parts.push(cur);cur="";fieldIdx++;}
    else cur+=ch;}
   parts.push(cur);
-  const get=name=>{const idx=fields.findIndex(f=>f.toLowerCase()===name.toLowerCase());return idx>=0?parts[idx]:"";};
-  cues.push({start:parseTimecode(get("Start")),end:parseTimecode(get("End")),
-   text:assTextToCue(get("Text"))});}
+  const get=name=>{const idx=fields.findIndex(f=>f.toLowerCase()===name.toLowerCase());
+   return idx>=0?parts[idx]:"";};
+  let body=assTextToCue(get("Text"));
+  const speaker=String(get("Name")||"").trim();
+  if(speaker&&speaker.length<=32&&!/^(default|none)$/i.test(speaker)&&
+     !body.toLowerCase().startsWith(speaker.toLowerCase()+":"))
+   body=speaker+": "+body;
+  cues.push({start:parseTimecode(get("Start")),end:parseTimecode(get("End")),text:body});}
  return cues;}
 function parseSBV(text){
  const lines=String(text||"").replace(/\r\n?/g,"\n").split("\n");const cues=[];
+ const re=/^\s*(\d+:\d{2}:\d{2}[,.]\d{1,3}|\d{1,2}:\d{2}[,.]\d{1,3})\s*,\s*(\d+:\d{2}:\d{2}[,.]\d{1,3}|\d{1,2}:\d{2}[,.]\d{1,3})\s*$/;
  for(let i=0;i<lines.length;i++){
-  const m=lines[i].match(/^\s*(\d+:\d{2}:\d{2}\.\d{3})\s*,\s*(\d+:\d{2}:\d{2}\.\d{3})\s*$/);
-  if(!m)continue;const body=[];
-  while(i+1<lines.length&&lines[i+1].trim()!==""&&!/^\s*\d+:\d{2}:\d{2}\.\d{3}\s*,/.test(lines[i+1]))
+  const m=lines[i].match(re);if(!m)continue;const body=[];
+  while(i+1<lines.length&&lines[i+1].trim()!==""&&!re.test(lines[i+1]))
    body.push(lines[++i]);
-  cues.push({start:parseTimecode(m[1]),end:parseTimecode(m[2]),text:cleanCueText(body.join("\n"))});}
+  cues.push({start:parseTimecode(m[1]),end:parseTimecode(m[2]),
+   text:cleanCueText(body.join("\n"))});}
  return cues;}
 function parseMicroDVD(text,fps=23.976){
- const cues=[];const rate=+fps||23.976;
- for(const line of String(text||"").split(/\r?\n/)){
+ const cues=[];let rate=+fps||23.976;
+ for(const rawLine of String(text||"").split(/\r?\n/)){
+  const line=rawLine.trim();if(!line)continue;
+  const decl=line.match(/^\{0*1\}\{0*1\}\s*(\d+(?:[.,]\d+)?)\s*$/)||
+   line.match(/^\{0\}\{0\}\s*(\d+(?:[.,]\d+)?)\s*$/);
+  if(decl){const declared=parseFloat(decl[1].replace(",","."));
+   if(declared>=10&&declared<=120)rate=declared;continue;}
+  if(/^\{DEFAULT\}/i.test(line))continue;
   const m=line.match(/^\{(\d+)\}\{(\d+)\}(.*)$/);if(!m)continue;
-  cues.push({start:Math.round(+m[1]/rate*1000),end:Math.round(+m[2]/rate*1000),
+  let body=m[3].replace(/\|/g,"\n");
+  const italic=/\{y:i\}/i.test(body),bold=/\{y:b\}/i.test(body);
+  body=body.replace(/\{[^}]*\}/g,"");
+  body=body.split("\n").map(part=>part.startsWith("/")?
+   "<i>"+part.slice(1)+"</i>":part).join("\n");
+  if(italic&&!body.includes("<i>"))body="<i>"+body+"</i>";
+  if(bold)body="<b>"+body+"</b>";
+  cues.push({start:Math.round(+m[1]/rate*1000),
+   end:Math.round(+m[2]/rate*1000),text:cleanCueText(body)});}
+ return cues;}
+function parseMPL2(text){
+ const cues=[];
+ for(const line of String(text||"").split(/\r?\n/)){
+  const m=line.trim().match(/^\[(\d+)\]\[(\d+)\](.*)$/);if(!m)continue;
+  cues.push({start:+m[1]*100,end:+m[2]*100,
    text:cleanCueText(m[3].replace(/\|/g,"\n"))});}
  return cues;}
-function parseTTML(text){
- const cues=[];const re=/<p\b([^>]*)>([\s\S]*?)<\/p>/gi;let m;
- while((m=re.exec(String(text||"")))){const attrs=m[1];
-  const begin=(attrs.match(/\bbegin="([^"]+)"/i)||[])[1];
-  const end=(attrs.match(/\bend="([^"]+)"/i)||[])[1];
-  const dur=(attrs.match(/\bdur="([^"]+)"/i)||[])[1];
-  const start=parseTimecode(begin);let finish=parseTimecode(end);
-  if(!isFinite(finish)&&dur)finish=start+parseTimecode(dur);
+function parseTMP(text){
+ const cues=[];
+ for(const line of String(text||"").split(/\r?\n/)){
+  const m=line.match(/^(\d{1,2}):(\d{2}):(\d{2}):(.*)$/)||
+   line.match(/^()(\d{1,2}):(\d{2}):(.*)$/);
+  if(!m)continue;
+  const start=((+m[1]||0)*3600+(+m[2])*60+(+m[3]))*1000;
+  cues.push({start,end:start+3000,text:cleanCueText(m[4].replace(/\|/g,"\n"))});}
+ cues.sort((a,b)=>a.start-b.start);
+ cues.forEach((cue,i)=>{const next=cues[i+1];
+  if(next)cue.end=Math.max(cue.start+400,Math.min(cue.end,next.start-40));});
+ return cues;}
+function parseLRC(text){
+ const cues=[];
+ for(const line of String(text||"").split(/\r?\n/)){
+  const stamps=[...line.matchAll(/\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g)];
+  if(!stamps.length)continue;
+  const body=cleanCueText(line.replace(/\[[^\]]*\]/g,""));
+  if(!body)continue;
+  for(const m of stamps){
+   const frac=(m[3]||"0").padEnd(3,"0");
+   cues.push({start:((+m[1])*60+(+m[2]))*1000+(+frac),end:0,text:body});}}
+ cues.sort((a,b)=>a.start-b.start);
+ cues.forEach((cue,i)=>{const next=cues[i+1];
+  cue.end=next?Math.max(cue.start+400,next.start-40):cue.start+3000;});
+ return cues;}
+function parseSAMI(text){
+ const source=String(text||"");const cues=[];
+ const re=/<sync\s+start\s*=\s*"?(\d+)"?[^>]*>([\s\S]*?)(?=<sync\s+start\s*=|<\/body>|$)/gi;
+ let m;
+ while((m=re.exec(source))){
   const body=m[2].replace(/<br\s*\/?>/gi,"\n").replace(/<[^>]+>/g,"");
-  if(isFinite(start))cues.push({start,end:isFinite(finish)?finish:start+2500,text:cleanCueText(body)});}
+  const clean=cleanCueText(body);
+  if(clean)cues.push({start:+m[1],end:+m[1]+3000,text:clean});}
+ cues.sort((a,b)=>a.start-b.start);
+ cues.forEach((cue,i)=>{const next=cues[i+1];
+  if(next)cue.end=Math.max(cue.start+400,Math.min(cue.end,next.start-40));});
+ return cues;}
+function parseTTML(text){
+ const source=String(text||"");const cues=[];
+ const fpsMatch=source.match(/\bframeRate\s*=\s*["'](\d+(?:\.\d+)?)["']/i);
+ const multMatch=source.match(/frameRateMultiplier\s*=\s*["'](\d+)\s+(\d+)["']/i);
+ let fps=fpsMatch?+fpsMatch[1]:25;
+ if(multMatch)fps*=+multMatch[1]/+multMatch[2];
+ const re=/<p\b([^>]*)>([\s\S]*?)<\/p>/gi;let m;
+ const attr=(attrs,name)=>{
+  const found=attrs.match(new RegExp("\\b"+name+"\\s*=\\s*(?:\"([^\"]+)\"|'([^']+)')","i"));
+  return found?(found[1]||found[2]):null;};
+ while((m=re.exec(source))){
+  const attrs=m[1],begin=attr(attrs,"begin"),end=attr(attrs,"end"),dur=attr(attrs,"dur");
+  const start=parseTimecode(begin,fps);let finish=parseTimecode(end,fps);
+  if(!isFinite(finish)&&dur)finish=start+parseTimecode(dur,fps);
+  let body=m[2].replace(/<br\s*\/?>/gi,"\n")
+   .replace(/<span\b[^>]*fontStyle\s*=\s*["']italic["'][^>]*>([\s\S]*?)<\/span>/gi,"<i>$1</i>")
+   .replace(/<(?!\/?(?:i|b|u)\b)[^>]+>/gi,"");
+  if(isFinite(start))cues.push({start,end:isFinite(finish)?finish:start+2500,
+   text:cleanCueText(body)});}
  return cues;}
 function parsePlainText(text){
  const paras=String(text||"").replace(/\r\n?/g,"\n").split(/\n{2,}/)
@@ -839,13 +984,17 @@ function parsePlainText(text){
  const source=paras.length>1?paras:String(text||"").split(/\n/).map(x=>x.trim()).filter(Boolean);
  return source.map((body,i)=>({start:i*3500,end:i*3500+3000,text:body}));}
 function detectTextFormat(name,text){
- const ext=extName(name);const head=String(text||"").slice(0,4000);
+ const ext=extName(name);const head=String(text||"").slice(0,8000);
  if(ext==="ass"||ext==="ssa"||/\[Script Info\]|Dialogue\s*:/i.test(head))return"ass";
  if(ext==="vtt"||/^WEBVTT/m.test(head))return"vtt";
- if(ext==="sbv"||/^\s*\d+:\d{2}:\d{2}\.\d{3}\s*,\s*\d+:\d{2}:\d{2}\.\d{3}/m.test(head))return"sbv";
+ if(ext==="smi"||ext==="sami"||/<SAMI|<SYNC\s+Start=/i.test(head))return"sami";
+ if(ext==="lrc"||/^\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/m.test(head))return"lrc";
+ if(/^\[\d+\]\[\d+\]/m.test(head))return"mpl2";
  if(/^\{\d+\}\{\d+\}/m.test(head))return"microdvd";
+ if(/^\d{1,2}:\d{2}:\d{2}:\S/m.test(head))return"tmp";
+ if(ext==="sbv"||/^\s*\d+:\d{2}:\d{2}[,.]\d{1,3}\s*,\s*\d+:\d{2}:\d{2}[,.]\d{1,3}/m.test(head))return"sbv";
  if(ext==="ttml"||ext==="xml"||/<tt[\s>]/i.test(head))return"ttml";
- if(ext==="srt"||/-->/ .test(head))return"srt";
+ if(ext==="srt"||/-->/.test(head))return"srt";
  return"txt";}
 function parseTextSubtitle(buffer,name,fps){
  const text=decodeTextBuffer(buffer);const format=detectTextFormat(name,text);
@@ -853,6 +1002,10 @@ function parseTextSubtitle(buffer,name,fps){
  if(format==="ass")cues=parseASS(text);
  else if(format==="sbv")cues=parseSBV(text);
  else if(format==="microdvd")cues=parseMicroDVD(text,fps);
+ else if(format==="mpl2")cues=parseMPL2(text);
+ else if(format==="tmp")cues=parseTMP(text);
+ else if(format==="lrc")cues=parseLRC(text);
+ else if(format==="sami")cues=parseSAMI(text);
  else if(format==="ttml")cues=parseTTML(text);
  else if(format==="txt")cues=parsePlainText(text);
  else cues=parseTimedBlocks(text);
@@ -895,14 +1048,21 @@ function cuesToSBV(cues){return(cues||[]).filter(c=>safeCueLines(c.text).length)
  `${fmtTime(c.start,".")},${fmtTime(Math.max(c.end,c.start+1),".")}\n${safeCueLines(stripFormatting(c.text)).join("\n")}`
 ).join("\n\n")+"\n";}
 function cuesToMicroDVD(cues,fps=23.976){const rate=+fps||23.976;
- return(cues||[]).filter(c=>safeCueLines(c.text).length).map(c=>
-  `{${Math.round(c.start/1000*rate)}}{${Math.round(Math.max(c.end,c.start+1)/1000*rate)}}${safeCueLines(stripFormatting(c.text)).join("|")}`
- ).join("\n")+"\n";}
+ return(cues||[]).filter(c=>safeCueLines(c.text).length).map(c=>{
+  const startFrame=Math.max(0,Math.round(c.start/1000*rate));
+  const endFrame=Math.max(startFrame+1,Math.round(c.end/1000*rate));
+  return `{${startFrame}}{${endFrame}}${safeCueLines(stripFormatting(c.text)).join("|")}`;})
+ .join("\n")+"\n";}
 function cuesToTXT(cues){return(cues||[]).map(c=>stripFormatting(c.text)).filter(Boolean).join("\n\n")+"\n";}
 function cuesToTTML(cues){
- const body=(cues||[]).filter(c=>safeCueLines(c.text).length).map(c=>
-  `    <p begin="${fmtTime(c.start,".")}" end="${fmtTime(Math.max(c.end,c.start+1),".")}">${safeCueLines(stripFormatting(c.text)).map(escapeHtml).join("<br/>")}</p>`).join("\n");
- return `<?xml version="1.0" encoding="UTF-8"?>\n<tt xmlns="http://www.w3.org/ns/ttml" xml:lang="und">\n  <body>\n    <div>\n${body}\n    </div>\n  </body>\n</tt>\n`;}
+ const body=(cues||[]).filter(c=>safeCueLines(c.text).length).map(c=>{
+  const inner=safeCueLines(c.text).map(line=>escapeHtml(line)
+   .replace(/&lt;i&gt;/gi,'<span tts:fontStyle="italic">').replace(/&lt;\/i&gt;/gi,"</span>")
+   .replace(/&lt;b&gt;/gi,'<span tts:fontWeight="bold">').replace(/&lt;\/b&gt;/gi,"</span>")
+   .replace(/&lt;u&gt;/gi,'<span tts:textDecoration="underline">').replace(/&lt;\/u&gt;/gi,"</span>")
+   .replace(/&lt;\/?[a-z][^&]*&gt;/gi,"")).join("<br/>");
+  return `    <p begin="${fmtTime(c.start,".")}" end="${fmtTime(Math.max(c.end,c.start+1),".")}">${inner}</p>`;}).join("\n");
+ return `<?xml version="1.0" encoding="UTF-8"?>\n<tt xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling" xml:lang="und">\n  <body>\n    <div>\n${body}\n    </div>\n  </body>\n</tt>\n`;}
 const TEXT_WRITERS={srt:{ext:"srt",mime:"text/plain;charset=utf-8",write:c=>cuesToSRT(c)},
  vtt:{ext:"vtt",mime:"text/vtt;charset=utf-8",write:c=>cuesToVTT(c)},
  ass:{ext:"ass",mime:"text/plain;charset=utf-8",write:c=>cuesToASS(c)},
@@ -954,13 +1114,14 @@ function parsePGS(buffer){
   for(const comp of pcs.objects){
    const def=objects.get(comp.id);
    if(!def){warnings.push("object-missing");continue;}
-   snapshot.push({...comp,def});}
+   snapshot.push({...comp,def,window:windows.get(comp.windowId)||null});}
   if(!snapshot.length){pending=null;return;}
   const palette=palettes.get(pcs.paletteId)||defaultPgsPalette();
   const minX=Math.min(...snapshot.map(o=>o.x)),minY=Math.min(...snapshot.map(o=>o.y));
   const signature=hashString(snapshot.map(o=>{
     const crop=o.crop?`${o.crop.x},${o.crop.y},${o.crop.w},${o.crop.h}`:"full";
-    return `${o.def.hash}@${o.x-minX},${o.y-minY}:${crop}`;}).join("|")+"|"+paletteHash(palette));
+    const win=o.window?`${o.window.x-minX},${o.window.y-minY},${o.window.w},${o.window.h}`:"nowin";
+    return `${o.def.hash}@${o.x-minX},${o.y-minY}:${crop}:${win}`;}).join("|")+"|"+paletteHash(palette));
   if(active&&active.signature===signature&&pts>=active.start){
    active.lastSeen=pts;pending=null;return;}
   closeActive(pts);
@@ -1019,7 +1180,7 @@ function parsePGS(buffer){
   }catch(e){warnings.push("segment-error");}
   pos=end;}
  if(pending)finalizePending();
- closeActive(lastPts> (active?.start||0)?lastPts:(active?active.start+2500:0));
+ closeActive(active&&lastPts>active.start+700?lastPts:(active?active.start+2500:0));
  cues.sort((a,b)=>a.start-b.start);
  return{kind:"sup",width,height,cues,segments,corrupt,warnings,
   unique:new Set(cues.map(c=>c.signature)).size,
@@ -1028,37 +1189,55 @@ function parsePGS(buffer){
 /* ---------- Decode gambar PGS menjadi mask teks ---------- */
 function pgsObjectBounds(comp){
  const crop=comp.crop||{x:0,y:0,w:comp.def.w,h:comp.def.h};
- return{x:comp.x,y:comp.y,w:Math.min(crop.w,comp.def.w-crop.x),
-  h:Math.min(crop.h,comp.def.h-crop.y),cropX:crop.x,cropY:crop.y};}
+ let x=comp.x,y=comp.y;
+ let w=Math.min(crop.w,comp.def.w-crop.x),h=Math.min(crop.h,comp.def.h-crop.y);
+ let cropX=crop.x,cropY=crop.y;
+ if(comp.window){
+  const wx=comp.window.x,wy=comp.window.y;
+  const wx2=wx+comp.window.w,wy2=wy+comp.window.h;
+  if(x<wx){cropX+=wx-x;w-=wx-x;x=wx;}
+  if(y<wy){cropY+=wy-y;h-=wy-y;y=wy;}
+  w=Math.min(w,wx2-x);h=Math.min(h,wy2-y);}
+ return{x,y,w,h,cropX,cropY};}
 function decodePGSArrays(cue){
- const bounds=cue.objects.map(pgsObjectBounds).filter(b=>b.w>0&&b.h>0);
- if(!bounds.length)return null;
- const minX=Math.min(...bounds.map(b=>b.x)),minY=Math.min(...bounds.map(b=>b.y));
- const maxX=Math.max(...bounds.map(b=>b.x+b.w)),maxY=Math.max(...bounds.map(b=>b.y+b.h));
+ const pairs=cue.objects.map(comp=>({comp,bounds:pgsObjectBounds(comp)}))
+  .filter(pair=>pair.bounds.w>0&&pair.bounds.h>0);
+ if(!pairs.length)return null;
+ const minX=Math.min(...pairs.map(pair=>pair.bounds.x));
+ const minY=Math.min(...pairs.map(pair=>pair.bounds.y));
+ const maxX=Math.max(...pairs.map(pair=>pair.bounds.x+pair.bounds.w));
+ const maxY=Math.max(...pairs.map(pair=>pair.bounds.y+pair.bounds.h));
  const W=maxX-minX,H=maxY-minY;
  if(W<=0||H<=0||W>4096||H>2160)return null;
  const alpha=new Uint8Array(W*H),lum=new Uint8Array(W*H),sat=new Uint8Array(W*H);
- cue.objects.forEach((comp,oi)=>{
-  const b=bounds[oi];if(!b)return;
+ const palA=new Uint8Array(256),palL=new Uint8Array(256),palS=new Uint8Array(256);
+ for(let i=0;i<256;i++){const entry=cue.palette[i]||[0,128,128,0];
+  palL[i]=entry[0];palA[i]=entry[3];
+  palS[i]=Math.min(255,Math.round(Math.hypot(entry[1]-128,entry[2]-128)*1.6));}
+ for(const{comp,bounds:b}of pairs){
   const def=comp.def;
-  /* Gabungkan chunk hanya untuk cue unik yang benar-benar di-OCR. */
   let rle;
   if(def.chunks.length===1)rle=def.chunks[0];
   else{rle=new Uint8Array(def.length);let o=0;
    for(const chunk of def.chunks){rle.set(chunk,o);o+=chunk.length;}}
   let p=0,x=0,y=0;
   const putRun=(color,count)=>{
-   const entry=cue.palette[color]||[0,128,128,0];
-   const a=entry[3];
-   for(let n=0;n<count;n++){
+   const a=palA[color];let remaining=count;
+   while(remaining>0){
     if(x>=def.w){x=0;y++;}
     if(y>=def.h)return;
+    const segment=Math.min(remaining,def.w-x);
     const sx=x-b.cropX,sy=y-b.cropY;
-    if(a>0&&sx>=0&&sy>=0&&sx<b.w&&sy<b.h){
-     const dx=b.x-minX+sx,dy=b.y-minY+sy,idx=dy*W+dx;
-     if(a>=alpha[idx]){alpha[idx]=a;lum[idx]=entry[0];
-      sat[idx]=Math.min(255,Math.round(Math.hypot(entry[1]-128,entry[2]-128)*1.6));}}
-    x++;}};
+    if(a>0&&sy>=0&&sy<b.h){
+     const startX=Math.max(sx,0),endX=Math.min(sx+segment,b.w);
+     if(endX>startX){
+      const dest=(b.y-minY+sy)*W+(b.x-minX+startX),len=endX-startX;
+      if(pairs.length===1||a>=250){
+       alpha.fill(a,dest,dest+len);lum.fill(palL[color],dest,dest+len);
+       sat.fill(palS[color],dest,dest+len);}
+      else for(let n=0;n<len;n++){const idx=dest+n;
+       if(a>=alpha[idx]){alpha[idx]=a;lum[idx]=palL[color];sat[idx]=palS[color];}}}}
+    x+=segment;remaining-=segment;}};
   while(p<rle.length&&y<def.h){
    const first=rle[p++];
    if(first!==0){putRun(first,1);continue;}
@@ -1066,17 +1245,77 @@ function decodePGSArrays(cue){
    const second=rle[p++];
    if(second===0){x=0;y++;continue;}
    const kind=second&0xC0;
-   if(kind===0x00){putRun(0,second&0x3F);}
+   if(kind===0x00)putRun(0,second&0x3F);
    else if(kind===0x40){if(p>=rle.length)break;putRun(0,((second&0x3F)<<8)|rle[p++]);}
    else if(kind===0x80){if(p>=rle.length)break;putRun(rle[p++],second&0x3F);}
-   else{if(p+1>=rle.length)break;const count=((second&0x3F)<<8)|rle[p++];putRun(rle[p++],count);}}});
+   else{if(p+1>=rle.length)break;
+    const count=((second&0x3F)<<8)|rle[p++];putRun(rle[p++],count);}}}
  return{alpha,lum,sat,w:W,h:H};}
+function cleanMaskComponents(mask,w,h,variant){
+ /* Connected components berbasis run: cepat, membuang noise dan kotak latar
+    tanpa menghapus titik i, titik dua, atau tanda baca kecil. */
+ const parent=[];const runsByRow=[];
+ const find=a=>{while(parent[a]!==a){parent[a]=parent[parent[a]];a=parent[a];}return a;};
+ const union=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent[b]=a;};
+ for(let y=0;y<h;y++){
+  const runs=[];let x=0;
+  while(x<w){
+   if(mask[y*w+x]<72){x++;continue;}
+   const x0=x;while(x<w&&mask[y*w+x]>=72)x++;
+   const id=parent.length;parent.push(id);
+   runs.push({id,x0,x1:x-1,y});}
+  if(y>0){let j=0;const prev=runsByRow[y-1];
+   for(const run of runs){
+    while(j<prev.length&&prev[j].x1<run.x0-1)j++;
+    for(let k=j;k<prev.length&&prev[k].x0<=run.x1+1;k++)union(run.id,prev[k].id);}}
+  runsByRow.push(runs);}
+ const stats=new Map();
+ for(const runs of runsByRow)for(const run of runs){
+  const root=find(run.id);let st=stats.get(root);
+  if(!st){st={area:0,minX:w,minY:h,maxX:-1,maxY:-1,runs:[]};stats.set(root,st);}
+  st.area+=run.x1-run.x0+1;st.minX=Math.min(st.minX,run.x0);
+  st.maxX=Math.max(st.maxX,run.x1);st.minY=Math.min(st.minY,run.y);
+  st.maxY=Math.max(st.maxY,run.y);st.runs.push(run);}
+ const noiseArea=Math.max(3,Math.round(w*h*0.000015));
+ for(const st of stats.values()){
+  const bw=st.maxX-st.minX+1,bh=st.maxY-st.minY+1;
+  const touches=(st.minX<=1)+(st.minY<=1)+(st.maxX>=w-2)+(st.maxY>=h-2);
+  const isBackground=variant!=="silhouette"&&st.area>w*h*0.52&&touches>=3;
+  const isNoise=st.area<=2||(st.area<=noiseArea&&bw<=6&&bh<=6);
+  if(!isBackground&&!isNoise)continue;
+  for(const run of st.runs)mask.fill(0,run.y*w+run.x0,run.y*w+run.x1+1);}
+ return mask;}
+function estimateMaskLines(mask,w,h){
+ const rowInk=new Uint32Array(h);
+ for(let y=0;y<h;y++){let count=0;const base=y*w;
+  for(let x=0;x<w;x++)if(mask[base+x]>=96)count++;rowInk[y]=count;}
+ const runs=[];let start=-1;
+ for(let y=0;y<=h;y++){
+  const ink=y<h&&rowInk[y]>0;
+  if(ink&&start<0)start=y;
+  if(!ink&&start>=0){runs.push({y0:start,y1:y-1});start=-1;}}
+ if(!runs.length)return{lineHeight:h,lineCount:1,bands:[{y0:0,y1:h-1}]};
+ const heights=runs.map(r=>r.y1-r.y0+1).sort((a,b)=>a-b);
+ const median=heights[Math.floor(heights.length/2)]||h;
+ const mergeGap=Math.max(4,Math.min(12,Math.round(median*0.22)));
+ const bands=[];
+ for(const run of runs){
+  const last=bands[bands.length-1];
+  if(last&&run.y0-last.y1-1<=mergeGap)last.y1=run.y1;
+  else bands.push({...run});}
+ const useful=bands.filter(band=>band.y1-band.y0+1>=5);
+ const finalBands=useful.length?useful:bands;
+ const bandHeights=finalBands.map(b=>b.y1-b.y0+1).sort((a,b)=>a-b);
+ let lineHeight=bandHeights[Math.floor(bandHeights.length/2)]||h;
+ /* Dua baris yang menyatu oleh outline terlihat sebagai satu band sangat tinggi. */
+ if(finalBands.length===1&&h>90&&lineHeight>h*0.72)lineHeight=Math.round(lineHeight/2);
+ return{lineHeight:Math.max(8,lineHeight),
+  lineCount:clamp(finalBands.length,1,6),bands:finalBands};}
 function maskFromArrays(arrays,variant="fill"){
  if(!arrays)return null;
  const{alpha,lum,sat,w,h}=arrays;
- let opaque=0,bright=0,dark=0,lightBox=0,darkBox=0;
+ let opaque=0,lightBox=0,darkBox=0;
  for(let i=0;i<alpha.length;i++){if(alpha[i]<64)continue;opaque++;
-  if(lum[i]>=150)bright++;if(lum[i]<=70)dark++;
   if(lum[i]>=185&&sat[i]<35)lightBox++;
   if(lum[i]<=45&&sat[i]<35)darkBox++;}
  if(!opaque)return null;
@@ -1084,31 +1323,37 @@ function maskFromArrays(arrays,variant="fill"){
  const hasLightBox=coverage>0.58&&lightBox/opaque>0.62;
  const hasDarkBox=coverage>0.58&&darkBox/opaque>0.62;
  const mask=new Uint8Array(w*h);
+ const clamp01=v=>v<0?0:v>1?1:v;
  for(let i=0;i<alpha.length;i++){
-  if(alpha[i]<64)continue;let fg=false;
-  if(variant==="silhouette")fg=true;
-  else if(hasLightBox)fg=lum[i]<=150||sat[i]>=42;
-  else if(hasDarkBox)fg=lum[i]>=95||sat[i]>=42;
-  else if(variant==="luminance")fg=lum[i]>=92;
-  else fg=(lum[i]>=102||sat[i]>=34)&&!(lum[i]<48&&sat[i]<28);
-  mask[i]=fg?1:0;}
- /* Buang piksel yatim: noise kecil di sekitar outline. */
- const cleaned=mask.slice();
- for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;if(!mask[i])continue;
-  let neighbours=0;
-  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)
-   if((dx||dy)&&mask[i+dy*w+dx])neighbours++;
-  if(neighbours===0)cleaned[i]=0;}
+  const a=alpha[i];if(a<24)continue;
+  const alphaFactor=clamp01(a/190);let score=0;
+  if(variant==="silhouette")score=clamp01(a/255);
+  else if(variant==="dark"||hasLightBox)
+   score=Math.max(clamp01((178-lum[i])/128),clamp01((sat[i]-28)/82));
+  else if(variant==="core")
+   score=Math.max(clamp01((lum[i]-104)/92),clamp01((sat[i]-46)/76));
+  else if(variant==="luminance")score=clamp01((lum[i]-70)/130);
+  else{
+   const lumScore=clamp01((lum[i]-(hasDarkBox?48:56))/104);
+   const satScore=sat[i]>=30?clamp01((sat[i]-22)/82)*(lum[i]<35?0.92:1):0;
+   score=Math.max(lumScore,satScore);}
+  if(variant==="binary")score=score>=0.42?1:0;
+  mask[i]=Math.round(255*score*alphaFactor);}
+ cleanMaskComponents(mask,w,h,variant);
  let minX=w,minY=h,maxX=-1,maxY=-1,count=0;
- for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(cleaned[y*w+x]){
-  count++;if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y;}
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(mask[y*w+x]>=48){
+  count++;if(x<minX)minX=x;if(x>maxX)maxX=x;
+  if(y<minY)minY=y;if(y>maxY)maxY=y;}
  if(!count||maxX<0)return null;
- const padPx=8;
+ const padPx=7;
  minX=Math.max(0,minX-padPx);minY=Math.max(0,minY-padPx);
  maxX=Math.min(w-1,maxX+padPx);maxY=Math.min(h-1,maxY+padPx);
  const cw=maxX-minX+1,ch=maxY-minY+1,out=new Uint8Array(cw*ch);
- for(let y=0;y<ch;y++)out.set(cleaned.subarray((minY+y)*w+minX,(minY+y)*w+minX+cw),y*cw);
- return{mask:out,w:cw,h:ch,coverage,count};}
+ for(let y=0;y<ch;y++)
+  out.set(mask.subarray((minY+y)*w+minX,(minY+y)*w+minX+cw),y*cw);
+ const lines=estimateMaskLines(out,cw,ch);
+ return{mask:out,w:cw,h:ch,coverage,count,variant,
+  lineHeight:lines.lineHeight,lineCount:lines.lineCount,bands:lines.bands};}
 function decodeImageMask(cue,variant="fill"){
  if(cue.source==="sup")return maskFromArrays(decodePGSArrays(cue),variant);
  if(cue.source==="vobsub")return maskFromArrays(decodeVobSubArrays(cue),variant);
@@ -1143,37 +1388,54 @@ function wrapCanvasLines(ctx,text,maxWidth){
  if(line)lines.push(line);return lines.length?lines:[""];}
 function cuesToSup(cues,opts={}){
  const W=opts.width||1920,H=opts.height||1080;
- let fontSize=opts.fontSize||54;const chunks=[];let compNum=0;
- const palette=Uint8Array.from([0,0,1,235,128,128,255,2,16,128,128,255]);
+ const fontSize=opts.fontSize||54;const chunks=[];let compNum=0;
  const meas=document.createElement("canvas").getContext("2d");
- for(const cue of cues){
+ const sorted=[...(cues||[])].filter(c=>stripFormatting(c.text))
+  .sort((a,b)=>a.start-b.start);
+ sorted.forEach((cue,cueIndex)=>{
+  const italic=/<i\b/i.test(cue.text),bold=/<b\b/i.test(cue.text);
   const rawLines=stripFormatting(cue.text).split("\n").filter(Boolean);
-  if(!rawLines.length)continue;
   let size=fontSize,lines=rawLines;
-  for(let attempt=0;attempt<8;attempt++){
-   meas.font=`700 ${size}px Arial, sans-serif`;
+  for(let attempt=0;attempt<10;attempt++){
+   meas.font=`${italic?"italic ":""}${bold?800:700} ${size}px Arial, Helvetica, sans-serif`;
    lines=rawLines.flatMap(line=>wrapCanvasLines(meas,line,W-140));
-   if(lines.length<=3)break;size=Math.max(24,Math.floor(size*0.88));}
-  meas.font=`700 ${size}px Arial, sans-serif`;
-  const textW=clamp(Math.ceil(Math.max(...lines.map(l=>meas.measureText(l).width)))+48,80,W-40);
-  const lineH=Math.ceil(size*1.28),textH=lineH*lines.length+28;
+   if(lines.length<=3||size<=20)break;
+   size=Math.max(20,Math.floor(size*0.88));}
+  meas.font=`${italic?"italic ":""}${bold?800:700} ${size}px Arial, Helvetica, sans-serif`;
+  const textW=clamp(Math.ceil(Math.max(...lines.map(l=>meas.measureText(l).width)))+52,80,W-40);
+  const lineH=Math.ceil(size*1.28),textH=Math.min(H-20,lineH*lines.length+30);
   const canvas=document.createElement("canvas");canvas.width=textW;canvas.height=textH;
-  const ctx=canvas.getContext("2d");ctx.font=meas.font;ctx.textAlign="center";ctx.textBaseline="middle";
-  lines.forEach((line,i)=>{const y=14+lineH*i+lineH/2;
+  const ctx=canvas.getContext("2d",{willReadFrequently:true});
+  ctx.font=meas.font;ctx.textAlign="center";ctx.textBaseline="middle";
+  lines.forEach((line,i)=>{const y=15+lineH*i+lineH/2;
    ctx.lineWidth=Math.max(4,size/8);ctx.lineJoin="round";ctx.strokeStyle="#000";
    ctx.strokeText(line,textW/2,y);ctx.fillStyle="#fff";ctx.fillText(line,textW/2,y);});
   const img=ctx.getImageData(0,0,textW,textH).data;
   const pixels=new Uint8Array(textW*textH);
-  for(let i=0;i<textW*textH;i++){const a=img[i*4+3];if(a<100)continue;
-   const lum=(img[i*4]+img[i*4+1]+img[i*4+2])/3;pixels[i]=lum>110?1:2;}
+  const usedPalette=new Map();
+  for(let i=0;i<textW*textH;i++){
+   const a=img[i*4+3];if(a<20)continue;
+   const lum=(img[i*4]+img[i*4+1]+img[i*4+2])/3;
+   const grayLevel=clamp(Math.round(lum/17),0,15);
+   const alphaLevel=clamp(Math.round(a/17),1,15);
+   const index=1+grayLevel*15+(alphaLevel-1);
+   pixels[i]=index;
+   if(!usedPalette.has(index)){
+    const y=16+Math.round(grayLevel/15*219);
+    usedPalette.set(index,[index,y,128,128,alphaLevel*17]);}}
+  const palette=new Uint8Array(2+usedPalette.size*5);
+  palette[0]=0;palette[1]=0;
+  [...usedPalette.values()].sort((a,b)=>a[0]-b[0])
+   .forEach((entry,i)=>palette.set(entry,2+i*5));
   const rle=rleEncodePgs(pixels,textW,textH);
   const x=Math.round((W-textW)/2),y=Math.max(0,H-textH-Math.round(H*0.055));
-  const pcs=Uint8Array.from([W>>8,W&255,H>>8,H&255,0x10,compNum>>8,compNum&255,
-   compNum===0?0x80:0x00,0,0,1,0,0,0,0,x>>8,x&255,y>>8,y&255]);
-  const wds=Uint8Array.from([1,0,x>>8,x&255,y>>8,y&255,textW>>8,textW&255,textH>>8,textH&255]);
+  const pcs=Uint8Array.from([W>>8,W&255,H>>8,H&255,0x10,
+   (compNum>>8)&255,compNum&255,compNum===0?0x80:0x00,0,0,1,0,0,0,0,
+   x>>8,x&255,y>>8,y&255]);
+  const wds=Uint8Array.from([1,0,x>>8,x&255,y>>8,y&255,
+   textW>>8,textW&255,textH>>8,textH&255]);
   chunks.push(pgsSegment(cue.start,0x16,pcs),pgsSegment(cue.start,0x17,wds),
    pgsSegment(cue.start,0x14,palette));
-  /* Pecah ODS: payload segmen PGS maksimum 65535 byte. */
   const firstCap=65535-11,nextCap=65535-4;let offset=0,first=true;
   while(offset<rle.length||first){
    const cap=first?firstCap:nextCap;const part=rle.subarray(offset,offset+cap);
@@ -1188,13 +1450,21 @@ function cuesToSup(cues,opts={}){
     payload.set([0,0,0,seq]);payload.set(part,4);}
    chunks.push(pgsSegment(cue.start,0x15,payload));
    offset+=part.length;first=false;if(isLast)break;}
-  chunks.push(pgsSegment(cue.start,0x80,new Uint8Array(0)));compNum++;
-  const clear=Uint8Array.from([W>>8,W&255,H>>8,H&255,0x10,compNum>>8,compNum&255,0,0,0,0]);
-  chunks.push(pgsSegment(Math.max(cue.end,cue.start+240),0x16,clear),
-   pgsSegment(Math.max(cue.end,cue.start+240),0x80,new Uint8Array(0)));compNum++;}
+  chunks.push(pgsSegment(cue.start,0x80,new Uint8Array(0)));
+  compNum=(compNum+1)&0xFFFF;
+  const nextStart=sorted[cueIndex+1]?.start;
+  let clearAt=Math.max(cue.end,cue.start+240);
+  if(nextStart!=null)clearAt=Math.min(clearAt,nextStart);
+  if(nextStart==null||clearAt<nextStart){
+   const clear=Uint8Array.from([W>>8,W&255,H>>8,H&255,0x10,
+    (compNum>>8)&255,compNum&255,0,0,0,0]);
+   chunks.push(pgsSegment(clearAt,0x16,clear),
+    pgsSegment(clearAt,0x80,new Uint8Array(0)));
+   compNum=(compNum+1)&0xFFFF;}});
  const total=chunks.reduce((s,c)=>s+c.length,0),out=new Uint8Array(total);let o=0;
  for(const chunk of chunks){out.set(chunk,o);o+=chunk.length;}
  return new Blob([out],{type:"application/octet-stream"});}
+
 
 
 /* ---------- VobSub IDX/SUB ----------
@@ -1280,7 +1550,7 @@ function decodeSPU(spu,meta){
  let paletteMap=[0,1,2,3],alphaMap=[0,15,15,0];
  let x1=0,x2=meta.width-1,y1=0,y2=meta.height-1;
  let topOffset=4,bottomOffset=4,startDelay=0,stopDelay=null;
- let seqPos=ctrlOffset,guard=0;
+ let seqPos=ctrlOffset,guard=0,seqIndex=0;
  while(seqPos+4<=spu.length&&guard++<32){
   const delay=(spu[seqPos]<<8)|spu[seqPos+1];
   const next=(spu[seqPos+2]<<8)|spu[seqPos+3];
@@ -1291,15 +1561,19 @@ function decodeSPU(spu,meta){
    else if(cmd===0x02)stop=true;
    else if(cmd===0x03&&p+1<spu.length){
     const n=[spu[p]>>4,spu[p]&15,spu[p+1]>>4,spu[p+1]&15];
-    paletteMap=[n[3],n[2],n[1],n[0]];p+=2;}
+    if(seqIndex===0)paletteMap=[n[3],n[2],n[1],n[0]];p+=2;}
    else if(cmd===0x04&&p+1<spu.length){
     const n=[spu[p]>>4,spu[p]&15,spu[p+1]>>4,spu[p+1]&15];
-    alphaMap=[n[3],n[2],n[1],n[0]];p+=2;}
+    if(seqIndex===0)alphaMap=[n[3],n[2],n[1],n[0]];p+=2;}
    else if(cmd===0x05&&p+5<spu.length){
-    x1=(spu[p]<<4)|(spu[p+1]>>4);x2=((spu[p+1]&15)<<8)|spu[p+2];
-    y1=(spu[p+3]<<4)|(spu[p+4]>>4);y2=((spu[p+4]&15)<<8)|spu[p+5];p+=6;}
+    if(seqIndex===0){
+     x1=(spu[p]<<4)|(spu[p+1]>>4);x2=((spu[p+1]&15)<<8)|spu[p+2];
+     y1=(spu[p+3]<<4)|(spu[p+4]>>4);y2=((spu[p+4]&15)<<8)|spu[p+5];}
+    p+=6;}
    else if(cmd===0x06&&p+3<spu.length){
-    topOffset=(spu[p]<<8)|spu[p+1];bottomOffset=(spu[p+2]<<8)|spu[p+3];p+=4;}
+    if(seqIndex===0){
+     topOffset=(spu[p]<<8)|spu[p+1];bottomOffset=(spu[p+2]<<8)|spu[p+3];}
+    p+=4;}
    else if(cmd===0x07&&p+1<spu.length){
     const paramSize=(spu[p]<<8)|spu[p+1];p+=Math.max(2,paramSize);}
    else break;}
@@ -1307,7 +1581,7 @@ function decodeSPU(spu,meta){
   if(start&&startDelay===0)startDelay=delayMs;
   if(stop)stopDelay=delayMs;
   if(next===seqPos||next<=seqPos||next>=spu.length)break;
-  seqPos=next;}
+  seqPos=next;seqIndex++;}
  const w=x2-x1+1,h=y2-y1+1;
  if(w<=0||h<=0||w>1920||h>1080)return null;
  const pixels=new Uint8Array(w*h);
@@ -1332,7 +1606,7 @@ function decodeSPU(spu,meta){
  const colors=[0,1,2,3].map(pixel=>{
   if(meta.custom?.on&&meta.custom.colors[pixel]){
    const c=meta.custom.colors[pixel];
-   return{...c,a:meta.custom.tridx[pixel]==="1"?0:255};}
+   return{...c,a:meta.custom.tridx[pixel]==="1"?0:Math.round(alphaMap[pixel]*17*(meta.alpha/100))};}
   const c=meta.palette[paletteMap[pixel]]||{r:255,g:255,b:255};
   return{...c,a:Math.round(alphaMap[pixel]*17*(meta.alpha/100))};});
  return{w,h,x:x1,y:y1,pixels,colors,startDelay,stopDelay,
@@ -1363,16 +1637,21 @@ function decodeVobSubArrays(cue){
  const img=cue.image;if(!img)return null;
  const{w,h,pixels,colors}=img;
  const alpha=new Uint8Array(w*h),lum=new Uint8Array(w*h),sat=new Uint8Array(w*h);
- for(let i=0;i<pixels.length;i++){const c=colors[pixels[i]]||{r:0,g:0,b:0,a:0};
-  alpha[i]=c.a;lum[i]=Math.round(0.299*c.r+0.587*c.g+0.114*c.b);
-  sat[i]=Math.max(c.r,c.g,c.b)-Math.min(c.r,c.g,c.b);}
+ const palA=new Uint8Array(4),palL=new Uint8Array(4),palS=new Uint8Array(4);
+ for(let i=0;i<4;i++){const c=colors[i]||{r:0,g:0,b:0,a:0};
+  palA[i]=c.a;palL[i]=Math.round(0.299*c.r+0.587*c.g+0.114*c.b);
+  palS[i]=Math.max(c.r,c.g,c.b)-Math.min(c.r,c.g,c.b);}
+ for(let i=0;i<pixels.length;i++){const c=pixels[i]&3;
+  alpha[i]=palA[c];lum[i]=palL[c];sat[i]=palS[c];}
  return{alpha,lum,sat,w,h};}
 
 
-/* ---------- OCR cepat: dedupe + sheet batching + worker paralel ----------
-   Cara lama: 1 cue = 1 recognize, gambar diperbesar 2x, satu worker.
-   Cara baru: gambar unik saja, dipotong ke teks, beberapa cue digabung
-   dalam satu lembar, lalu lembar dibagi ke beberapa worker Tesseract. */
+
+/* ---------- OCR akurat + cepat ----------
+   Prinsipnya: gambar unik saja, mask grayscale lembut, skala berdasarkan
+   tinggi baris (bukan tinggi total cue), sheet diurutkan menurut lebar agar
+   area kosong kecil, lalu hanya cue lemah/mencurigakan yang diverifikasi
+   individual dengan varian mask lain. */
 const OCR_LANGS=[
  ["auto","Auto"], ["eng","English"], ["ind","Bahasa Indonesia"], ["msa","Bahasa Melayu"],
  ["jpn","日本語"], ["jpn_vert","日本語（縦書き）"], ["kor","한국어"],
@@ -1390,17 +1669,44 @@ const OCR_LANGS=[
  ["swa","Kiswahili"], ["fil","Filipino"]];
 function detectOcrLangFromName(name){
  const s=" "+String(name||"").toLowerCase().replace(/[^a-z]+/g," ")+" ";
- const rules=[["ind",/\b(ind|id|indonesia|bahasa)\b/],["eng",/\b(eng|en|english)\b/],
-  ["jpn",/\b(jpn|ja|japanese)\b/],["kor",/\b(kor|ko|korean)\b/],
-  ["chi_sim",/\b(chi|zho|zh|chs|chinese|simplified)\b/],
-  ["chi_tra",/\b(cht|traditional)\b/],["ara",/\b(ara|ar|arabic)\b/],
-  ["rus",/\b(rus|ru|russian)\b/],["spa",/\b(spa|es|spanish|espanol)\b/],
-  ["fra",/\b(fra|fr|french|francais)\b/],["deu",/\b(deu|de|german|deutsch)\b/],
-  ["por",/\b(por|pt|portuguese|portugues)\b/],["ita",/\b(ita|it|italian|italiano)\b/],
-  ["hin",/\b(hin|hi|hindi)\b/],["tha",/\b(tha|th|thai)\b/],
-  ["vie",/\b(vie|vi|vietnamese)\b/],["msa",/\b(msa|ms|malay|melayu)\b/]];
+ const rules=[["ind",/\b(ind|idn|indonesia|bahasa indonesia)\b/],
+  ["msa",/\b(msa|may|malay|melayu|bahasa melayu)\b/],
+  ["eng",/\b(eng|english|en us|en gb)\b/],
+  ["jpn",/\b(jpn|japanese|nihongo)\b/],["kor",/\b(kor|korean|hangul)\b/],
+  ["chi_tra",/\b(cht|zho tw|traditional chinese|chinese traditional)\b/],
+  ["chi_sim",/\b(chi|zho|chs|zho cn|simplified chinese|chinese simplified|chinese)\b/],
+  ["ara",/\b(ara|arabic)\b/],["fas",/\b(fas|per|persian|farsi)\b/],
+  ["urd",/\b(urd|urdu)\b/],["heb",/\b(heb|hebrew)\b/],
+  ["rus",/\b(rus|russian)\b/],["ukr",/\b(ukr|ukrainian)\b/],
+  ["ell",/\b(ell|gre|greek)\b/],["hin",/\b(hin|hindi)\b/],
+  ["ben",/\b(ben|bengali|bangla)\b/],["tam",/\b(tam|tamil)\b/],
+  ["tel",/\b(tel|telugu)\b/],["tha",/\b(tha|thai)\b/],
+  ["vie",/\b(vie|vietnamese|tieng viet)\b/],
+  ["spa",/\b(spa|spanish|espanol|castellano)\b/],
+  ["fra",/\b(fra|fre|french|francais)\b/],
+  ["deu",/\b(deu|ger|german|deutsch)\b/],
+  ["por",/\b(por|portuguese|portugues)\b/],
+  ["ita",/\b(ita|italian|italiano)\b/],["nld",/\b(nld|dut|dutch|nederlands)\b/],
+  ["pol",/\b(pol|polish|polski)\b/],["ces",/\b(ces|cze|czech|cestina)\b/],
+  ["tur",/\b(tur|turkish|turkce)\b/],["dan",/\b(dan|danish|dansk)\b/],
+  ["swe",/\b(swe|swedish|svenska)\b/],["nor",/\b(nor|norwegian|norsk)\b/],
+  ["fin",/\b(fin|finnish|suomi)\b/],["ron",/\b(ron|rum|romanian|romana)\b/],
+  ["hun",/\b(hun|hungarian|magyar)\b/],["fil",/\b(fil|filipino|tagalog)\b/]];
  for(const[lang,re]of rules)if(re.test(s))return lang;
  return null;}
+function trackLangToOcrLang(code){
+ const c=String(code||"").toLowerCase().trim();
+ const map={en:"eng",eng:"eng",id:"ind",ind:"ind",ms:"msa",msa:"msa",may:"msa",
+  ja:"jpn",jpn:"jpn",ko:"kor",kor:"kor",zh:"chi_sim",chi:"chi_sim",zho:"chi_sim",
+  ar:"ara",ara:"ara",fa:"fas",fas:"fas",per:"fas",ur:"urd",urd:"urd",
+  he:"heb",heb:"heb",ru:"rus",rus:"rus",uk:"ukr",ukr:"ukr",el:"ell",ell:"ell",
+  hi:"hin",hin:"hin",bn:"ben",ben:"ben",ta:"tam",tam:"tam",te:"tel",tel:"tel",
+  th:"tha",tha:"tha",vi:"vie",vie:"vie",es:"spa",spa:"spa",fr:"fra",fra:"fra",
+  de:"deu",deu:"deu",pt:"por",por:"por",it:"ita",ita:"ita",nl:"nld",nld:"nld",
+  pl:"pol",pol:"pol",cs:"ces",ces:"ces",tr:"tur",tur:"tur",da:"dan",dan:"dan",
+  sv:"swe",swe:"swe",no:"nor",nor:"nor",fi:"fin",fin:"fin",ro:"ron",ron:"ron",
+  hu:"hun",hun:"hun",tl:"fil",fil:"fil"};
+ return map[c]||null;}
 let tesseractPromise=null;
 function loadTesseract(){
  if(window.Tesseract)return Promise.resolve(window.Tesseract);
@@ -1415,110 +1721,244 @@ function loadTesseract(){
 const ocrCache=new Map();
 let ocrPool={lang:null,workers:[],creating:null};
 async function terminateOcrPool(){
+ if(ocrPool.creating){try{await ocrPool.creating;}catch(e){}}
  const workers=ocrPool.workers;ocrPool={lang:null,workers:[],creating:null};
  await Promise.allSettled(workers.map(w=>w.terminate()));}
 function recommendedWorkers(mode,requested){
  if(requested&&requested!=="auto")return clamp(+requested||1,1,4);
  const cores=navigator.hardwareConcurrency||4;
  const memory=navigator.deviceMemory||8;
- let cap=mode==="fast"?4:mode==="balanced"?3:2;
+ let cap=mode==="fast"?4:3;
  if(memory<=4)cap=Math.min(cap,2);
  if(cores<=4)cap=Math.min(cap,2);
  return clamp(Math.min(cap,Math.max(1,cores-1)),1,4);}
 async function getOcrPool(lang,count,onStatus){
  const T=await loadTesseract();
  if(ocrPool.lang!==lang){await terminateOcrPool();ocrPool.lang=lang;}
- while(ocrPool.workers.length<count){
-  if(onStatus)onStatus({stage:"loading-ocr",worker:ocrPool.workers.length+1,workers:count});
-  const worker=await T.createWorker(lang,1,{
-   logger:m=>{if(onStatus&&m.status)onStatus({stage:"loading-ocr",
-    message:m.status,progress:m.progress});}});
-  worker._psm=null;ocrPool.workers.push(worker);}
+ if(ocrPool.workers.length<count){
+  if(!ocrPool.creating){
+   const missing=count-ocrPool.workers.length;
+   if(onStatus)onStatus({stage:"loading-ocr",workers:count,
+    message:"loading "+lang+" × "+count});
+   ocrPool.creating=(async()=>{
+    const created=await Promise.allSettled(Array.from({length:missing},()=>
+     T.createWorker(lang,1,{logger:m=>{
+      if(onStatus&&m.status)onStatus({stage:"loading-ocr",
+       message:m.status,progress:m.progress});}})));
+    const ok=[];
+    for(const item of created)if(item.status==="fulfilled"){
+     item.value._psm=null;item.value._lang=lang;ok.push(item.value);}
+    if(ocrPool.lang===lang)ocrPool.workers.push(...ok);
+    else await Promise.allSettled(ok.map(w=>w.terminate()));
+    if(!ok.length)throw created.find(x=>x.status==="rejected")?.reason||
+     new Error("ocr-worker");
+    return ok;})().finally(()=>{ocrPool.creating=null;});}
+  await ocrPool.creating;}
  return ocrPool.workers.slice(0,count);}
-async function recognizeCanvas(worker,canvas,psm="6"){
- if(worker._psm!==psm){
+function prewarmOcr(opts={}){
+ let lang=opts.lang||"auto";
+ if(lang==="auto")lang=trackLangToOcrLang(opts.trackLang)||
+  detectOcrLangFromName(opts.fileName||"");
+ if(!lang||lang==="auto"||lang==="osd")return Promise.resolve(false);
+ const count=recommendedWorkers(opts.mode||"balanced",opts.workers);
+ return getOcrPool(lang,count).then(()=>true).catch(()=>false);}
+async function recognizeCanvas(worker,canvas,psm="6",lang="eng"){
+ const preserve=["jpn","jpn_vert","chi_sim","chi_tra","tha","khm","lao","mya"]
+  .includes(lang)?"0":"1";
+ const key=psm+"|"+preserve;
+ if(worker._psm!==key){
   await worker.setParameters({tessedit_pageseg_mode:String(psm),
-   preserve_interword_spaces:"1",user_defined_dpi:"300"});
-  worker._psm=psm;}
+   preserve_interword_spaces:preserve,user_defined_dpi:"300",
+   tessedit_do_invert:"0"});
+  worker._psm=key;}
  try{const result=await worker.recognize(canvas,{},{text:true,blocks:true});
   return result.data||{};}
  catch(e){const result=await worker.recognize(canvas);return result.data||{};}}
 function extractOcrLines(data){
  const lines=[];
  const pushLine=line=>{if(!line)return;
-  const text=String(line.text||"").trim();if(!text)return;
+  const words=Array.isArray(line.words)?line.words
+   .filter(w=>String(w.text||"").trim())
+   .map(w=>({text:String(w.text).trim(),confidence:w.confidence??0,
+    bbox:w.bbox||{}})):[];
+  const text=String(line.text||words.map(w=>w.text).join(" ")).trim();
+  if(!text)return;
   let confidence=line.confidence;
-  if(confidence==null&&Array.isArray(line.words)&&line.words.length)
-   confidence=line.words.reduce((s,w)=>s+(w.confidence||0),0)/line.words.length;
-  lines.push({text,confidence:confidence??0,bbox:line.bbox||{}});};
+  if(confidence==null&&words.length)
+   confidence=words.reduce((s,w)=>s+(w.confidence||0)*Math.max(1,w.text.length),0)/
+    words.reduce((s,w)=>s+Math.max(1,w.text.length),0);
+  lines.push({text,confidence:confidence??0,bbox:line.bbox||{},words});};
  if(Array.isArray(data?.lines))data.lines.forEach(pushLine);
  if(!lines.length&&Array.isArray(data?.blocks))
   for(const block of data.blocks)for(const para of block.paragraphs||[])
    for(const line of para.lines||[])pushLine(line);
  if(!lines.length&&data?.text)
   String(data.text).split(/\n+/).map(x=>x.trim()).filter(Boolean)
-   .forEach(text=>lines.push({text,confidence:data.confidence||0,bbox:{}}));
+   .forEach(text=>lines.push({text,confidence:data.confidence||0,bbox:{},words:[]}));
  return lines;}
+function ocrResultFromLines(lines,lang,fix,fallbackText="",fallbackConfidence=0){
+ const words=lines.flatMap(line=>line.words||[]);
+ const raw=lines.map(l=>l.text).join("\n")||fallbackText||"";
+ const text=cleanOcrText(raw,lang,fix);
+ let confidence=fallbackConfidence||0;
+ if(words.length)confidence=words.reduce((s,w)=>
+   s+(w.confidence||0)*Math.max(1,w.text.length),0)/
+  words.reduce((s,w)=>s+Math.max(1,w.text.length),0);
+ else if(lines.length)confidence=lines.reduce((s,l)=>
+   s+(l.confidence||0)*Math.max(1,l.text.length),0)/
+  lines.reduce((s,l)=>s+Math.max(1,l.text.length),0);
+ const meaningful=words.filter(w=>/[\p{L}\p{N}]/u.test(w.text));
+ const lowWordConfidence=meaningful.length?
+  Math.min(...meaningful.map(w=>w.confidence||0)):confidence;
+ const lowWords=meaningful.filter(w=>(w.confidence||0)<55).length;
+ return{text,confidence,lowWordConfidence,lowWords,wordCount:meaningful.length};}
+function ocrTextSuspicion(text,lang="eng"){
+ const s=plainText(text);if(!s)return 4;
+ let score=0;
+ if(/(^|\s)\|(\s|$)/.test(s))score+=2;
+ if(/[�□■◆◇]/.test(s))score+=3;
+ if(/(^|\s)[>»«<](\s|$)/.test(s))score+=1.5;
+ if(/\b[A-Za-z]*\d[A-Za-z]+\b/.test(s)&&!/\b[A-Z]{1,3}\d{2,}\b/.test(s))score+=1;
+ if(/\b[A-Za-z]{5,}\b/.test(s)){
+  for(const word of s.match(/\b[A-Za-z]{5,}\b/g)||[])
+   if(!/[aeiouyAEIOUY]/.test(word)&&!/^(Mr|Mrs|Dr|St|vs)$/.test(word))score+=0.7;}
+ if(/([!?.,])\1{3,}/.test(s))score+=1;
+ if(/\s[,.!?;:]/.test(s))score+=0.5;
+ return score;}
+function scoreOcrResult(result,expectedLines=0,lang="eng"){
+ if(!result?.text)return -100+(result?.confidence||0);
+ const plain=plainText(result.text);
+ const lineCount=result.text.split("\n").filter(Boolean).length;
+ const linePenalty=expectedLines&&lineCount!==expectedLines?
+  Math.min(18,Math.abs(lineCount-expectedLines)*7):0;
+ return (result.confidence||0)*1.45+Math.min(30,plain.length*0.75)
+  -ocrTextSuspicion(result.text,lang)*15
+  -(result.lowWords||0)*4-linePenalty;}
 function cleanOcrText(text,lang="eng",fix=true){
  let s=String(text||"").normalize("NFC")
-  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g,"")
+  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200D]/g,"")
   .replace(/[“”]/g,'"').replace(/[‘’]/g,"'")
-  .replace(/\s+([,.!?;:%)\]])/g,"$1").replace(/([(\[])\s+/g,"$1")
-  .replace(/-{2,}/g,"—");
+  .replace(/\.\s+\.\s+\./g,"...")
+  .replace(/\s+([,.!?;:%)\]])/g,"$1").replace(/([(\[])\s+/g,"$1");
  let lines=s.split(/\n+/).map(line=>line.replace(/[\t ]+/g," ").trim()).filter(Boolean);
- lines=lines.filter(line=>/[\p{L}\p{N}]/u.test(line));
+ lines=lines.filter(line=>/[\p{L}\p{N}♪♫]/u.test(line));
  if(fix){
+  const englishLike=["eng","fil"].includes(lang);
   lines=lines.map(line=>{
    let out=line
-    .replace(/^\|\s+/,"I ").replace(/\s+\|$/," I")
-    .replace(/\bI['’]m\b/g,"I'm").replace(/\bI['’]ll\b/g,"I'll")
-    .replace(/\bI['’]ve\b/g,"I've").replace(/\bI['’]d\b/g,"I'd")
+    .replace(/^--\s*/,"- ").replace(/^—\s*/,"- ")
+    .replace(/-{3,}/g,"—").replace(/([A-Za-z])--([A-Za-z])/g,"$1—$2")
+    .replace(/\b(don|can|won|isn|aren|wasn|weren|didn|doesn|haven|hasn|hadn|couldn|shouldn|wouldn|mustn|ain)\s+'t\b/gi,"$1't")
+    .replace(/\b(I|you|we|they|he|she|it|that|there|here|what|who)\s+'(m|re|ve|ll|d|s)\b/gi,"$1'$2")
+    .replace(/\b(I|you|we|they|he|she|it)'(II|Il|lI)\b/g,"$1'll")
+    .replace(/\bl['’]m\b/g,"I'm").replace(/\bl['’]ll\b/g,"I'll")
+    .replace(/\b(Oh|Ah|Eh)l([!?.])/g,"$1$2")
     .replace(/([A-Za-z])0([A-Za-z])/g,"$1o$2")
-    .replace(/\b0h\b/g,"Oh").replace(/\b0kay\b/gi,"Okay");
-   if(["eng","ind","msa","fil"].includes(lang))
-    out=out.replace(/^l\s+(?=[a-z])/,"I ").replace(/\bl['’]m\b/g,"I'm");
-   return out;});}
- if(lines.length>2){
-  /* Gabung baris terpendek dengan tetangganya sampai maksimal 2 baris. */
-  while(lines.length>2){let best=0,bestLen=Infinity;
-   for(let i=0;i<lines.length-1;i++){const len=lines[i].length+lines[i+1].length;
-    if(len<bestLen){bestLen=len;best=i;}}
-   lines.splice(best,2,lines[best]+" "+lines[best+1]);}}
+    .replace(/\b0h\b/g,"Oh").replace(/\b0kay\b/gi,"Okay")
+    .replace(/\b1n\b/g,"In").replace(/\b1t\b/g,"It");
+   if(englishLike||/\b(don't|can't|I'm|you're|we're|it's)\b/i.test(out))
+    out=out.replace(/(^|\s)[|l1](\s+(?:[a-z]|don't|can't|won't|didn't|would|could|should|was|were|am|have|had|know|told|said|think|mean|promise|swear|did|do|can|will|just|never|always)\b)/g,"$1I$2")
+     .replace(/(^|\s)\|(\s|$)/g,"$1I$2");
+   const wordFixes={rnorning:"morning",rnaybe:"maybe",rne:"me",rny:"my",
+    rnore:"more",rnuch:"much",rnust:"must",rnan:"man",rnen:"men",
+    corne:"come",horne:"home",tirne:"time",narne:"name",garne:"game",
+    sorne:"some",thern:"them",whorn:"whom",problern:"problem",
+    systern:"system",rnoney:"money",rnonth:"month",rnight:"might",
+    rnother:"mother",clon:"don't",cloes:"does",clid:"did",
+    vvhat:"what",vvhere:"where",vvhen:"when",vvhy:"why",vvith:"with",
+    vvill:"will",vve:"we",vvay:"way",vvait:"wait",vvant:"want"};
+   out=out.replace(/\b[A-Za-z]+\b/g,word=>{
+    const fixed=wordFixes[word.toLowerCase()];
+    if(!fixed)return word;
+    if(word[0]===word[0].toUpperCase())
+     return fixed[0].toUpperCase()+fixed.slice(1);
+    return fixed;});
+   /* Simbol musik sering terbaca sebagai > ... » */
+   if(/^[>»]\s+\S/.test(out)&&/\s[»<]$/.test(out))
+    out="♪ "+out.replace(/^[>»]\s+/,"").replace(/\s[»<]$/,"")+" ♪";
+   else if(/^[>»]\s+(?=[A-Z])/.test(out)&&/[.!?]$/.test(out)&&out.length>12)
+    out="♪ "+out.replace(/^[>»]\s+/,"")+" ♪";
+   /* Tutup kurung SDH yang hilang di akhir baris. */
+   if(/^\[[^\]]+$/.test(out))out+="]";
+   if(/^\([^)]+$/.test(out))out+=")";
+   /* Spasi antar karakter CJK biasanya artefak OCR. */
+   out=out.replace(/([\u3040-\u30FF\u3400-\u9FFF])\s+(?=[\u3040-\u30FF\u3400-\u9FFF])/g,"$1");
+   return out.replace(/\s+([,.!?;:%)\]])/g,"$1").trim();});}
+ /* Pertahankan sampai 3 baris bila memang terbaca; gabung hanya bila berlebih. */
+ while(lines.length>3){let best=0,bestLen=Infinity;
+  for(let i=0;i<lines.length-1;i++){const len=lines[i].length+lines[i+1].length;
+   if(len<bestLen){bestLen=len;best=i;}}
+  lines.splice(best,2,lines[best]+" "+lines[best+1]);}
  return cleanCueText(lines.join("\n"));}
+function ocrCanvasParams(mode){
+ if(mode==="fast")return{line:34,maxW:1750,maxH:460,border:10};
+ if(mode==="accurate")return{line:42,maxW:2350,maxH:560,border:14};
+ if(mode==="verify")return{line:46,maxW:2550,maxH:620,border:16};
+ return{line:37,maxW:2050,maxH:520,border:12};}
 function maskToCanvas(maskInfo,mode="balanced"){
  if(!maskInfo)return null;
- const targetH=mode==="fast"?54:mode==="accurate"?92:72;
- const maxW=mode==="fast"?1500:mode==="accurate"?2300:1850;
- let scale=targetH/maskInfo.h;
- scale=clamp(scale,0.42,3.2);
- if(maskInfo.w*scale>maxW)scale=maxW/maskInfo.w;
- const w=Math.max(24,Math.round(maskInfo.w*scale));
- const h=Math.max(24,Math.round(maskInfo.h*scale));
+ const params=ocrCanvasParams(mode);
+ const sourceLine=maskInfo.lineHeight||maskInfo.h;
+ let scale=params.line/Math.max(8,sourceLine);
+ scale=clamp(scale,0.32,3.4);
+ if(maskInfo.w*scale>params.maxW)scale=params.maxW/maskInfo.w;
+ if(maskInfo.h*scale>params.maxH)scale=Math.min(scale,params.maxH/maskInfo.h);
+ const innerW=Math.max(24,Math.round(maskInfo.w*scale));
+ const innerH=Math.max(24,Math.round(maskInfo.h*scale));
  const source=document.createElement("canvas");
  source.width=maskInfo.w;source.height=maskInfo.h;
- const sctx=source.getContext("2d");
+ const sctx=source.getContext("2d",{willReadFrequently:true});
  const img=sctx.createImageData(maskInfo.w,maskInfo.h);
- for(let i=0;i<maskInfo.mask.length;i++){const v=maskInfo.mask[i]?0:255;
-  img.data[i*4]=v;img.data[i*4+1]=v;img.data[i*4+2]=v;img.data[i*4+3]=255;}
+ const data=img.data;
+ for(let i=0;i<maskInfo.mask.length;i++){
+  const v=255-maskInfo.mask[i],o=i*4;
+  data[o]=v;data[o+1]=v;data[o+2]=v;data[o+3]=255;}
  sctx.putImageData(img,0,0);
- const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
- const ctx=canvas.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,w,h);
+ /* Downscale bertahap menjaga goresan tipis lebih baik daripada sekali lompat. */
+ let current=source,currentW=source.width,currentH=source.height;
+ while(currentW>innerW*2.05||currentH>innerH*2.05){
+  const nextW=Math.max(innerW,Math.round(currentW/2));
+  const nextH=Math.max(innerH,Math.round(currentH/2));
+  const next=document.createElement("canvas");next.width=nextW;next.height=nextH;
+  const nctx=next.getContext("2d");nctx.fillStyle="#fff";
+  nctx.fillRect(0,0,nextW,nextH);nctx.imageSmoothingEnabled=true;
+  nctx.imageSmoothingQuality="high";nctx.drawImage(current,0,0,nextW,nextH);
+  if(current!==source){current.width=1;current.height=1;}
+  current=next;currentW=nextW;currentH=nextH;}
+ const canvas=document.createElement("canvas");
+ canvas.width=innerW+params.border*2;canvas.height=innerH+params.border*2;
+ const ctx=canvas.getContext("2d");ctx.fillStyle="#fff";
+ ctx.fillRect(0,0,canvas.width,canvas.height);
  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
- ctx.drawImage(source,0,0,w,h);
+ ctx.drawImage(current,params.border,params.border,innerW,innerH);
+ if(current!==source){current.width=1;current.height=1;}
+ source.width=1;source.height=1;
  return canvas;}
+function transformMask(maskInfo,threshold){
+ if(!maskInfo)return null;
+ const mask=new Uint8Array(maskInfo.mask.length);
+ const denom=Math.max(1,255-threshold);
+ for(let i=0;i<mask.length;i++){
+  const v=maskInfo.mask[i];
+  mask[i]=v>=threshold?Math.round(120+135*(v-threshold)/denom):0;}
+ return{...maskInfo,mask};}
 function maskPreviewDataUrl(maskInfo){
  if(!maskInfo)return"";
- const canvas=maskToCanvas(maskInfo,"fast");
+ const canvas=maskToCanvas(maskInfo,"fast");if(!canvas)return"";
  const out=document.createElement("canvas");out.width=canvas.width;out.height=canvas.height;
  const ctx=out.getContext("2d");ctx.fillStyle="#111";ctx.fillRect(0,0,out.width,out.height);
  ctx.globalCompositeOperation="difference";ctx.drawImage(canvas,0,0);
  return out.toDataURL("image/png");}
 function makeOcrSheets(jobs,mode){
- if(mode==="accurate")return jobs.map(job=>({jobs:[job],single:true}));
- const maxItems=mode==="fast"?16:10;
- const maxHeight=mode==="fast"?1750:1550;
- const gap=38,padPx=24;const sheets=[];let current=[],height=padPx;
- for(const job of jobs){
+ const sorted=[...jobs].sort((a,b)=>
+  (b.canvas.width-a.canvas.width)||(b.canvas.height-a.canvas.height));
+ const lowMemory=(navigator.deviceMemory||8)<=4;
+ let maxItems=mode==="fast"?20:mode==="accurate"?10:16;
+ let maxHeight=mode==="fast"?2300:mode==="accurate"?1800:2050;
+ if(lowMemory){maxItems=Math.min(maxItems,10);maxHeight=Math.min(maxHeight,1600);}
+ const gap=mode==="fast"?12:mode==="accurate"?16:14,padPx=10;
+ const sheets=[];let current=[],height=padPx;
+ for(const job of sorted){
   const addH=job.canvas.height+gap;
   if(current.length&&(current.length>=maxItems||height+addH>maxHeight)){
    sheets.push({jobs:current});current=[];height=padPx;}
@@ -1529,7 +1969,8 @@ function makeOcrSheets(jobs,mode){
   const sheetHeight=sheet.jobs.reduce((s,j)=>s+j.canvas.height+gap,padPx);
   const canvas=document.createElement("canvas");
   canvas.width=width;canvas.height=sheetHeight;
-  const ctx=canvas.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,width,sheetHeight);
+  const ctx=canvas.getContext("2d");ctx.fillStyle="#fff";
+  ctx.fillRect(0,0,width,sheetHeight);
   let y=padPx;sheet.ranges=[];
   for(const job of sheet.jobs){
    ctx.drawImage(job.canvas,padPx,y);
@@ -1539,43 +1980,92 @@ function makeOcrSheets(jobs,mode){
  return sheets;}
 function assignSheetLines(sheet,data,lang,fix){
  const lines=extractOcrLines(data);
- const byJob=new Map(sheet.jobs.map(job=>[job,[]]));
- for(const line of lines){
-  const bbox=line.bbox||{};
-  const cy=bbox.y0!=null&&bbox.y1!=null?(bbox.y0+bbox.y1)/2:null;
-  if(cy==null)continue;
+ const wordsByJob=new Map(sheet.jobs.map(job=>[job,[]]));
+ const linesByJob=new Map(sheet.jobs.map(job=>[job,[]]));
+ const findJob=cy=>{
   let best=null,bestDist=Infinity;
   for(const range of sheet.ranges){
-   const center=(range.y0+range.y1)/2;const dist=Math.abs(cy-center);
-   if(cy>=range.y0-19&&cy<=range.y1+19&&dist<bestDist){best=range.job;bestDist=dist;}}
-  if(best)byJob.get(best).push(line);}
+   const center=(range.y0+range.y1)/2,dist=Math.abs(cy-center);
+   if(cy>=range.y0-16&&cy<=range.y1+16&&dist<bestDist){
+    best=range.job;bestDist=dist;}}
+  return best;};
+ for(const line of lines){
+  const words=line.words||[];
+  if(words.length){
+   for(const word of words){
+    const bbox=word.bbox||{};
+    if(bbox.y0==null||bbox.y1==null)continue;
+    const job=findJob((bbox.y0+bbox.y1)/2);
+    if(job)wordsByJob.get(job).push(word);}}
+  else{
+   const bbox=line.bbox||{};
+   if(bbox.y0==null||bbox.y1==null)continue;
+   const job=findJob((bbox.y0+bbox.y1)/2);
+   if(job)linesByJob.get(job).push(line);}}
  const results=new Map();
  for(const job of sheet.jobs){
-  const jobLines=(byJob.get(job)||[]).sort((a,b)=>
+  const words=wordsByJob.get(job)||[];
+  let jobLines=[];
+  if(words.length){
+   const sorted=[...words].sort((a,b)=>
+    (((a.bbox.y0+a.bbox.y1)/2)-((b.bbox.y0+b.bbox.y1)/2))||
+    ((a.bbox.x0||0)-(b.bbox.x0||0)));
+   const groups=[];
+   for(const word of sorted){
+    const cy=(word.bbox.y0+word.bbox.y1)/2;
+    const height=Math.max(8,word.bbox.y1-word.bbox.y0);
+    let group=groups.find(g=>Math.abs(g.cy-cy)<=Math.max(10,height*0.55));
+    if(!group){group={cy,words:[]};groups.push(group);}
+    group.words.push(word);
+    group.cy=group.words.reduce((s,w)=>s+(w.bbox.y0+w.bbox.y1)/2,0)/group.words.length;}
+   jobLines=groups.sort((a,b)=>a.cy-b.cy).map(group=>{
+    const ordered=group.words.sort((a,b)=>(a.bbox.x0||0)-(b.bbox.x0||0));
+    return{text:ordered.map(w=>w.text).join(" "),
+     confidence:ordered.reduce((s,w)=>s+(w.confidence||0),0)/ordered.length,
+     bbox:{y0:Math.min(...ordered.map(w=>w.bbox.y0)),
+      y1:Math.max(...ordered.map(w=>w.bbox.y1))},words:ordered};});}
+  else jobLines=(linesByJob.get(job)||[]).sort((a,b)=>
    ((a.bbox?.y0||0)-(b.bbox?.y0||0))||((a.bbox?.x0||0)-(b.bbox?.x0||0)));
-  const text=cleanOcrText(jobLines.map(l=>l.text).join("\n"),lang,fix);
-  const weighted=jobLines.reduce((s,l)=>s+(l.confidence||0)*Math.max(1,l.text.length),0);
-  const chars=jobLines.reduce((s,l)=>s+Math.max(1,l.text.length),0);
-  results.set(job.signature,{text,confidence:chars?weighted/chars:0});}
+  const result=ocrResultFromLines(jobLines,lang,fix);
+  result.score=scoreOcrResult(result,job.maskInfo?.lineCount||0,lang);
+  results.set(job.signature,result);}
  return results;}
-async function ocrOneJob(worker,job,lang,mode,fix,variant="fill"){
+async function ocrOneJob(worker,job,lang,mode,fix,options={}){
+ const variant=options.variant||"fill";
+ const scaleMode=options.scaleMode||mode;
  let canvas=job.canvas;
- if(variant!=="fill"){
-  const mask=decodeImageMask(job.cue,variant);
-  canvas=maskToCanvas(mask,mode)||job.canvas;}
- const data=await recognizeCanvas(worker,canvas,mode==="accurate"?"6":"6");
+ if(variant==="core"||variant==="binary"){
+  const mask=transformMask(job.maskInfo,variant==="core"?168:104);
+  canvas=maskToCanvas(mask,scaleMode)||job.canvas;}
+ else if(variant!=="fill"||scaleMode!==mode){
+  const mask=variant==="fill"?job.maskInfo:decodeImageMask(job.cue,variant);
+  canvas=maskToCanvas(mask,scaleMode)||job.canvas;}
+ const psm=options.psm||((job.maskInfo?.lineCount||1)===1?"7":"6");
+ const data=await recognizeCanvas(worker,canvas,psm,lang);
  const lines=extractOcrLines(data);
- const text=cleanOcrText(lines.map(l=>l.text).join("\n")||data.text||"",lang,fix);
- const confidence=lines.length?
-  lines.reduce((s,l)=>s+(l.confidence||0)*Math.max(1,l.text.length),0)/
-  lines.reduce((s,l)=>s+Math.max(1,l.text.length),0):(data.confidence||0);
- return{text,confidence};}
+ const result=ocrResultFromLines(lines,lang,fix,data.text||"",data.confidence||0);
+ result.score=scoreOcrResult(result,job.maskInfo?.lineCount||0,lang);
+ if(canvas!==job.canvas){canvas.width=1;canvas.height=1;}
+ return result;}
+function sampleUniqueCues(imageCues,count){
+ const unique=[];const seen=new Set();
+ for(const cue of imageCues){
+  if(seen.has(cue.signature))continue;seen.add(cue.signature);unique.push(cue);}
+ if(unique.length<=count)return unique;
+ const samples=[];const used=new Set();
+ for(let i=0;i<count;i++){
+  const idx=Math.floor((i+0.5)*unique.length/count);
+  if(!used.has(idx)){used.add(idx);samples.push(unique[idx]);}}
+ return samples;}
+async function prepareSampleJobs(imageCues,count=10){
+ const jobs=[];
+ for(const cue of sampleUniqueCues(imageCues,count)){
+  const maskInfo=decodeImageMask(cue,"fill");
+  const canvas=maskToCanvas(maskInfo,"balanced");
+  if(canvas)jobs.push({signature:cue.signature,cue,maskInfo,canvas});}
+ return jobs;}
 async function detectScriptWithOcr(imageCues,mode,onStatus){
- const samples=[];const seen=new Set();
- for(const cue of imageCues){if(seen.has(cue.signature))continue;seen.add(cue.signature);
-  const mask=decodeImageMask(cue,"fill");const canvas=maskToCanvas(mask,"balanced");
-  if(canvas)samples.push({signature:cue.signature,cue,canvas});
-  if(samples.length>=8)break;}
+ const samples=await prepareSampleJobs(imageCues,10);
  if(!samples.length)return null;
  const sheets=makeOcrSheets(samples,"balanced");
  try{
@@ -1583,7 +2073,10 @@ async function detectScriptWithOcr(imageCues,mode,onStatus){
   const data=await workers[0].detect(sheets[0].canvas);
   return data?.data?.script||data?.script||null;
  }catch(e){return null;}
- finally{await terminateOcrPool();}}
+ finally{
+  for(const job of samples){job.canvas.width=1;job.canvas.height=1;}
+  for(const sheet of sheets)if(sheet.canvas){sheet.canvas.width=1;sheet.canvas.height=1;}
+  await terminateOcrPool();}}
 function scriptToOcrLang(script,uiLang){
  const s=String(script||"").toLowerCase();
  if(s.includes("japanese"))return"jpn";
@@ -1597,47 +2090,145 @@ function scriptToOcrLang(script,uiLang){
  if(s.includes("greek"))return"ell";
  if(s.includes("latin"))return uiLang==="id"?"ind":"eng";
  return null;}
+const OCR_STOPWORDS={
+ eng:new Set(("the and you that was for are with his they this have from one had what were your can all there use each which she how their will other about out many then them these some her would make like him into time has look two more write see number way could people than first been call who its now find long down day did get come made may part don't can't i'm you're we're it's that's").split(" ")),
+ ind:new Set(("yang dan di ke dari ini itu aku kamu dia kami kita mereka tidak ada akan sudah untuk dengan adalah bisa kalau jangan apa ya saja lagi baru karena tapi namun harus ingin tahu lihat pergi datang baik terima kasih selamat maaf tolong benar semua orang rumah malam pagi sekarang nanti belum masih lebih sangat").split(" "))};
+async function detectAutoOcrLang(imageCues,opts,onProgress,token){
+ const fromTrack=trackLangToOcrLang(opts.trackLang);
+ if(fromTrack)return{lang:fromTrack,seed:new Map()};
+ const fromName=detectOcrLangFromName(opts.fileName||"");
+ if(fromName)return{lang:fromName,seed:new Map()};
+ if(opts.detectScript===false)
+  return{lang:opts.uiLang==="id"?"ind":"eng",seed:new Map()};
+ onProgress({stage:"detect-language",done:0,total:imageCues.length,percent:0});
+ /* Coba Inggris dulu pada sampel tersebar. Bila memang Inggris, worker dan
+    hasil sampel langsung dipakai; bila Indonesia jelas, baru ganti model.
+    Bila bukan Latin, lanjut ke OSD. */
+ const samples=await prepareSampleJobs(imageCues,10);
+ let seed=new Map(),sampleText="",sampleConfidence=0;
+ if(samples.length){
+  try{
+   const workers=await getOcrPool("eng",1,onProgress);
+   if(token.cancelled)throw new Error("cancelled");
+   const sheets=makeOcrSheets(samples,"balanced");
+   const data=await recognizeCanvas(workers[0],sheets[0].canvas,"6","eng");
+   seed=assignSheetLines(sheets[0],data,"eng",opts.fixOcr!==false);
+   sampleText=[...seed.values()].map(r=>r.text).join(" ").toLowerCase();
+   const confs=[...seed.values()].filter(r=>r.text).map(r=>r.confidence||0);
+   sampleConfidence=confs.length?confs.reduce((a,b)=>a+b,0)/confs.length:0;
+   for(const sheet of sheets)if(sheet.canvas){sheet.canvas.width=1;sheet.canvas.height=1;}
+  }catch(e){if(e.message==="cancelled")throw e;}
+  finally{for(const job of samples){job.canvas.width=1;job.canvas.height=1;}}}
+ const words=sampleText.match(/[a-z']+/g)||[];
+ const engScore=words.filter(w=>OCR_STOPWORDS.eng.has(w)).length;
+ const indScore=words.filter(w=>OCR_STOPWORDS.ind.has(w)).length;
+ const latinRatio=sampleText.length?
+  (sampleText.match(/[a-z]/g)||[]).length/Math.max(1,sampleText.replace(/\s/g,"").length):0;
+ if(indScore>=3&&indScore>engScore*1.35)
+  return{lang:"ind",seed:new Map()};
+ if(engScore>=2||(sampleConfidence>=72&&latinRatio>0.55&&engScore>=indScore))
+  return{lang:"eng",seed};
+ const script=await detectScriptWithOcr(imageCues,opts.mode,onProgress);
+ const lang=scriptToOcrLang(script,opts.uiLang);
+ return{lang:lang||(opts.uiLang==="id"?"ind":"eng"),seed:new Map()};}
+function editDistanceAtMostOne(a,b){
+ if(Math.abs(a.length-b.length)>1)return false;
+ let i=0,j=0,edits=0;
+ while(i<a.length&&j<b.length){
+  if(a[i]===b[j]){i++;j++;continue;}
+  if(++edits>1)return false;
+  if(a.length>b.length)i++;
+  else if(b.length>a.length)j++;
+  else{i++;j++;}}
+ if(i<a.length||j<b.length)edits++;
+ return edits<=1;}
+function applyContextualOcrCorrections(results,lang){
+ if(!["eng","ind","msa","fil"].includes(lang))return 0;
+ const freq=new Map();
+ for(const result of results.values()){
+  for(const token of plainText(result.text).toLowerCase().match(/[a-zà-ÿ']+/g)||[])
+   if(token.length>=3)freq.set(token,(freq.get(token)||0)+1);}
+ const frequent=[...freq.entries()].filter(([,count])=>count>=3)
+  .map(([word])=>word);
+ if(!frequent.length)return 0;
+ let corrections=0;
+ for(const result of results.values()){
+  if(!result.text||(result.confidence>=92&&!ocrTextSuspicion(result.text,lang)))
+   continue;
+  result.text=result.text.replace(/\b[A-Za-zÀ-ÿ']+\b/g,word=>{
+   const lower=word.toLowerCase();
+   if(lower.length<4||(freq.get(lower)||0)>=3)return word;
+   const candidates=frequent.filter(candidate=>
+    Math.abs(candidate.length-lower.length)<=1&&
+    (freq.get(candidate)||0)>=Math.max(3,(freq.get(lower)||0)*3)&&
+    editDistanceAtMostOne(lower,candidate));
+   if(candidates.length!==1)return word;
+   corrections++;
+   const fixed=candidates[0];
+   if(word===word.toUpperCase())return fixed.toUpperCase();
+   if(word[0]===word[0].toUpperCase())
+    return fixed[0].toUpperCase()+fixed.slice(1);
+   return fixed;});}
+ return corrections;}
 async function runOcr(imageCues,opts={},onProgress=()=>{},token={cancelled:false}){
  const started=performance.now();
  const mode=opts.mode||"balanced";
- let lang=opts.lang||"auto";
+ const qualityRank=mode==="fast"?1:mode==="accurate"?3:2;
+ let lang=opts.lang||"auto";let seed=new Map();
  if(lang==="auto"){
-  lang=detectOcrLangFromName(opts.fileName||"");
-  if(!lang&&opts.detectScript!==false){
-   onProgress({stage:"detect-language",done:0,total:imageCues.length,percent:0});
-   const script=await detectScriptWithOcr(imageCues,mode,onProgress);
-   lang=scriptToOcrLang(script,opts.uiLang);}
-  if(!lang)lang=opts.uiLang==="id"?"ind":"eng";}
+  const detected=await detectAutoOcrLang(imageCues,opts,onProgress,token);
+  lang=detected.lang;seed=detected.seed||new Map();}
  const workerCount=recommendedWorkers(mode,opts.workers);
  const uniqueMap=new Map();
  imageCues.forEach((cue,index)=>{
-  if(!uniqueMap.has(cue.signature))uniqueMap.set(cue.signature,{signature:cue.signature,cue,indices:[]});
+  if(!uniqueMap.has(cue.signature))
+   uniqueMap.set(cue.signature,{signature:cue.signature,cue,indices:[]});
   uniqueMap.get(cue.signature).indices.push(index);});
  const unique=[...uniqueMap.values()];
- const results=new Map();let done=0;
- const report=stage=>{const elapsed=(performance.now()-started)/1000;
+ const results=new Map();let done=0,cacheHits=0,retryCount=0,retryTotal=0,retryDone=0;
+ const report=(stage,percentOverride)=>{
+  const elapsed=(performance.now()-started)/1000;
   const rate=done/Math.max(.1,elapsed);
+  const percent=percentOverride!=null?percentOverride:
+   unique.length?done/unique.length*88:100;
   onProgress({stage,done,total:unique.length,unique:unique.length,
-   cues:imageCues.length,percent:unique.length?done/unique.length*100:100,
-   rate,eta:rate>0?(unique.length-done)/rate:0,lang,workers:workerCount,elapsed});};
+   cues:imageCues.length,percent,rate,
+   eta:rate>0&&done<unique.length?(unique.length-done)/rate:0,
+   lang,workers:workerCount,elapsed,retries:retryCount,
+   retryDone,retryTotal,cacheHits});};
  const pending=[];
  for(const job of unique){
-  const key=`${lang}|${mode}|${job.signature}`;
-  if(ocrCache.has(key)){results.set(job.signature,ocrCache.get(key));done++;}
+  const key=lang+"|"+job.signature;
+  const cached=ocrCache.get(key);
+  const seeded=seed.get(job.signature);
+  if(!opts.force&&cached&&cached.text&&((cached.quality||0)>=qualityRank||
+     (cached.confidence||0)>=94)){
+   results.set(job.signature,{...cached});done++;cacheHits++;}
+  else if(!opts.force&&seeded&&seeded.text&&qualityRank<=2){
+   const result={...seeded,quality:2,failed:false};
+   results.set(job.signature,result);done++;cacheHits++;
+   ocrCache.set(key,result);}
   else pending.push(job);}
  report("ocr");
  const workers=pending.length?await getOcrPool(lang,workerCount,onProgress):[];
- const batchSize=Math.max(workerCount*8,mode==="fast"?96:64);
+ const lowMemory=(navigator.deviceMemory||8)<=4;
+ const batchSize=lowMemory?64:mode==="fast"?192:mode==="accurate"?96:144;
+ const preparedAll=[];
  for(let batchStart=0;batchStart<pending.length;batchStart+=batchSize){
   if(token.cancelled)throw new Error("cancelled");
   const batch=pending.slice(batchStart,batchStart+batchSize);
-  const prepared=[];
+  const prepared=[];let lastYield=performance.now();
   for(const job of batch){
-   const mask=decodeImageMask(job.cue,"fill");
-   const canvas=maskToCanvas(mask,mode);
-   if(!canvas){const result={text:"",confidence:0,failed:true};
+   const maskInfo=decodeImageMask(job.cue,"fill");
+   const canvas=maskToCanvas(maskInfo,mode);
+   if(!canvas){
+    const result={text:"",confidence:0,failed:true,quality:qualityRank,score:-100};
     results.set(job.signature,result);done++;continue;}
-   prepared.push({...job,canvas});}
+   const preparedJob={...job,maskInfo,canvas};
+   prepared.push(preparedJob);preparedAll.push(preparedJob);
+   if(performance.now()-lastYield>28){
+    await new Promise(resolve=>setTimeout(resolve,0));
+    lastYield=performance.now();}}
   const sheets=makeOcrSheets(prepared,mode);
   let sheetIndex=0;
   const runWorker=async worker=>{
@@ -1645,44 +2236,102 @@ async function runOcr(imageCues,opts={},onProgress=()=>{},token={cancelled:false
     if(token.cancelled)throw new Error("cancelled");
     const sheet=sheets[sheetIndex++];
     let sheetResults;
-    if(sheet.single||sheet.jobs.length===1){
-     const job=sheet.jobs[0];
-     sheetResults=new Map([[job.signature,
-      await ocrOneJob(worker,job,lang,mode,opts.fixOcr!==false)]]);}
-    else{
-     try{const data=await recognizeCanvas(worker,sheet.canvas,"6");
-      sheetResults=assignSheetLines(sheet,data,lang,opts.fixOcr!==false);}
-     catch(e){sheetResults=new Map();
-      for(const job of sheet.jobs)
-       sheetResults.set(job.signature,await ocrOneJob(worker,job,lang,mode,opts.fixOcr!==false));}}
-    /* Retry individual hanya untuk hasil kosong/sangat lemah. */
-    const retryThreshold=mode==="fast"?34:mode==="balanced"?54:72;
+    try{
+     const data=await recognizeCanvas(worker,sheet.canvas,"6",lang);
+     sheetResults=assignSheetLines(sheet,data,lang,opts.fixOcr!==false);}
+    catch(e){
+     sheetResults=new Map();
+     for(const job of sheet.jobs){
+      try{sheetResults.set(job.signature,
+       await ocrOneJob(worker,job,lang,mode,opts.fixOcr!==false,{psm:"6"}));}
+      catch(_){sheetResults.set(job.signature,
+       {text:"",confidence:0,score:-100});}}}
     for(const job of sheet.jobs){
-     let result=sheetResults.get(job.signature)||{text:"",confidence:0};
-     if(!result.text||result.confidence<retryThreshold){
-      try{const retry=await ocrOneJob(worker,job,lang,mode,opts.fixOcr!==false,"silhouette");
-       const score=r=>(r.text?100:0)+(r.confidence||0)+Math.min(30,plainText(r.text).length);
-       if(score(retry)>score(result))result=retry;}catch(e){}}
-     result.failed=!result.text;
-     results.set(job.signature,result);
-     ocrCache.set(`${lang}|${mode}|${job.signature}`,result);
-     done++;report("ocr");}}};
+     const result=sheetResults.get(job.signature)||
+      {text:"",confidence:0,score:-100};
+     result.failed=!result.text;result.quality=qualityRank;
+     results.set(job.signature,result);done++;report("ocr");}}};
   await Promise.all(workers.map(runWorker));
-  /* Lepaskan canvas batch agar memori HP tidak membengkak. */
-  for(const job of prepared){job.canvas.width=1;job.canvas.height=1;}
   for(const sheet of sheets)if(sheet.canvas){sheet.canvas.width=1;sheet.canvas.height=1;}}
+ /* Fase verifikasi: hanya cue lemah/mencurigakan, dengan anggaran tetap agar
+    akurasi naik tanpa membuat seluruh file lambat. */
+ const retryThreshold=mode==="fast"?48:mode==="balanced"?68:82;
+ const weak=preparedAll.map(job=>({job,result:results.get(job.signature)}))
+  .filter(({job,result})=>!result?.text||
+   (result.confidence||0)<retryThreshold||
+   ocrTextSuspicion(result.text,lang)>0||
+   ((result.lowWordConfidence||100)<38&&(result.wordCount||0)>1))
+  .sort((a,b)=>(a.result?.score??-100)-(b.result?.score??-100));
+ const budgetRatio=mode==="fast"?0.10:mode==="balanced"?0.22:0.40;
+ const emptyCount=weak.filter(({result})=>!result?.text).length;
+ const retryBudget=Math.min(weak.length,
+  Math.max(emptyCount,Math.ceil(unique.length*budgetRatio)));
+ const retryQueue=weak.slice(0,retryBudget);
+ retryTotal=retryQueue.length;
+ if(retryQueue.length&&workers.length){
+  report("ocr-retry",88);
+  let retryIndex=0;
+  const runRetryWorker=async worker=>{
+   while(retryIndex<retryQueue.length){
+    if(token.cancelled)throw new Error("cancelled");
+    const{job}=retryQueue[retryIndex++];
+    let best=results.get(job.signature)||{text:"",confidence:0,score:-100};
+    const attempts=[
+     {variant:"fill",scaleMode:mode==="fast"?"balanced":"accurate"},
+     {variant:"core",scaleMode:"accurate",psm:"6"}];
+    if(mode==="accurate")attempts.push(
+     {variant:"binary",scaleMode:"verify",psm:"6"});
+    for(let attemptIndex=0;attemptIndex<attempts.length;attemptIndex++){
+     if(attemptIndex>0&&best.text&&(best.confidence||0)>=88&&
+        !ocrTextSuspicion(best.text,lang))break;
+     try{
+      const candidate=await ocrOneJob(worker,job,lang,mode,
+       opts.fixOcr!==false,attempts[attemptIndex]);
+      retryCount++;
+      const same=plainText(candidate.text).toLowerCase()===
+       plainText(best.text).toLowerCase()&&candidate.text;
+      if(same){
+       best={...best,confidence:Math.min(99,Math.max(best.confidence||0,
+        candidate.confidence||0)+3)};
+       best.score=scoreOcrResult(best,job.maskInfo?.lineCount||0,lang);
+       break;}
+      if((candidate.score??-100)>(best.score??-100))best=candidate;
+     }catch(e){if(token.cancelled)throw e;}}
+    if(!best.text){
+     for(const variant of["dark","silhouette"]){
+      try{
+       const candidate=await ocrOneJob(worker,job,lang,mode,
+        opts.fixOcr!==false,{variant,scaleMode:"accurate",psm:"6"});
+       retryCount++;
+       if((candidate.score??-100)>(best.score??-100))best=candidate;
+       if(best.text)break;
+      }catch(e){if(token.cancelled)throw e;}}}
+    best.failed=!best.text;best.quality=qualityRank;
+    results.set(job.signature,best);
+    retryDone++;
+    report("ocr-retry",88+12*retryDone/Math.max(1,retryTotal));}};
+  await Promise.all(workers.map(runRetryWorker));}
+ const contextualCorrections=opts.fixOcr===false?0:
+  applyContextualOcrCorrections(results,lang);
+ for(const job of preparedAll){
+  const result=results.get(job.signature);
+  if(result?.text)ocrCache.set(lang+"|"+job.signature,{...result});
+  job.canvas.width=1;job.canvas.height=1;}
+ while(ocrCache.size>5000)ocrCache.delete(ocrCache.keys().next().value);
  const cues=imageCues.map((cue,index)=>{
   const result=results.get(cue.signature)||{text:"",confidence:0,failed:true};
   return{start:cue.start,end:cue.end,text:result.text,
    confidence:result.confidence,failed:result.failed,sourceIndex:index};});
  const confidences=cues.filter(c=>c.text).map(c=>c.confidence||0);
  const stats={lang,workers:workerCount,unique:unique.length,
-  duplicates:imageCues.length-unique.length,
-  avgConfidence:confidences.length?confidences.reduce((a,b)=>a+b,0)/confidences.length:0,
+  duplicates:imageCues.length-unique.length,cacheHits,retries:retryCount,
+  contextualCorrections,
+  ocrVerified:"terverifikasi",ocrCacheHits:"dari cache",avgConfidence:confidences.length?
+   confidences.reduce((a,b)=>a+b,0)/confidences.length:0,
   low:cues.filter(c=>c.text&&(c.confidence||0)<65).length,
   failed:cues.filter(c=>!c.text).length,
   elapsed:(performance.now()-started)/1000};
- report("done");
+ report("done",100);
  return{cues,stats,results};}
 
 
@@ -1964,14 +2613,14 @@ const I18N={
  convTitle:"Konversi Subtitle",stepUpload:"Unggah",stepCheck:"Periksa",stepDownload:"Unduh",stepTranslate:"Terjemahkan",
  dropHere:"Tarik & letakkan file subtitle di sini",orClick:"atau klik untuk memilih — bisa banyak file sekaligus",
  vobTrack:"TRACK VOBSUB",testOcr:"Tes OCR 12 cue",targetFormat:"FORMAT TUJUAN",
- ocrLang:"BAHASA OCR (SUP / IDX)",ocrMode:"MODE OCR",ocrFast:"Cepat — lembar besar",
- ocrBalanced:"Seimbang — disarankan",ocrAccurate:"Akurat — satu per satu",
+ ocrLang:"BAHASA OCR (SUP / IDX)",ocrMode:"MODE OCR",ocrFast:"Sangat cepat — lembar besar",
+ ocrBalanced:"Cepat + akurat — disarankan",ocrAccurate:"Akurat maksimum — verifikasi cue lemah",
  ocrWorkers:"WORKER OCR",workersAuto:"Otomatis",supRes:"RESOLUSI SUP",supFont:"UKURAN FONT SUP",
  advanced:"Pengaturan hasil & timing",optRepair:"Perbaiki timing tumpang tindih",
  optMerge:"Gabung cue identik berurutan",optFixOcr:"Perbaiki kesalahan OCR umum",
  optWrap:"Rapikan baris maksimal 42 karakter",optIncludeFailed:"Sertakan cue gagal OCR sebagai [OCR?]",
  optRemoveSdh:"Hapus keterangan suara [SDH]",offsetSec:"GESER WAKTU (DETIK)",timingScale:"SKALA TIMING (%)",
- ocrNote:"SUP/IDX dibaca dengan OCR di perangkat ini. Gambar duplikat hanya dibaca sekali, beberapa cue digabung dalam satu lembar OCR, dan worker berjalan paralel. Internet diperlukan saat model bahasa pertama kali diunduh.",
+ ocrNote:"SUP/IDX dibaca dengan OCR di perangkat ini. Mask teks dibuat lembut, skala mengikuti tinggi baris, gambar duplikat hanya dibaca sekali, sheet diurutkan agar padat, worker berjalan paralel, dan hanya cue lemah yang diverifikasi ulang. Internet diperlukan saat model bahasa pertama kali diunduh.",
  convertNow:"Konversi sekarang",cancel:"Batal",reset:"Atur ulang",downloadAll:"Unduh semua",
  show:"TAMPILKAN",filterAll:"Semua cue",filterLow:"Keyakinan rendah",filterFailed:"Gagal OCR",
  reocr:"OCR ulang yang lemah",download:"Unduh",
@@ -2013,7 +2662,7 @@ const I18N={
  eta:"sisa",perSecond:"gambar unik/detik",workers:"worker",language:"bahasa",
  resultReady:"Hasil siap diunduh",editCheck:"Periksa / edit",sendTranslate:"Kirim ke Terjemahan",
  preview:"Pratinjau",validationOk:"Valid untuk diimpor",validationIssues:"peringatan validasi",
- avgConfidence:"keyakinan rata-rata",lowConfidence:"cue lemah",failedCues:"cue gagal",
+ ocrVerified:"verified",ocrCacheHits:"from cache",avgConfidence:"keyakinan rata-rata",lowConfidence:"cue lemah",failedCues:"cue gagal",
  merged:"cue digabung",overlaps:"overlap diperbaiki",removedEmpty:"cue kosong dibuang",
  editor:"Periksa hasil",page:"Halaman",of:"dari",noCuesFilter:"Tidak ada cue pada filter ini.",
  reocrRunning:"OCR ulang cue lemah…",reocrDone:"OCR ulang selesai.",
@@ -2032,14 +2681,14 @@ const I18N={
  convTitle:"Convert Subtitles",stepUpload:"Upload",stepCheck:"Check",stepDownload:"Download",stepTranslate:"Translate",
  dropHere:"Drag & drop subtitle files here",orClick:"or click to choose — many files at once",
  vobTrack:"VOBSUB TRACK",testOcr:"Test OCR on 12 cues",targetFormat:"TARGET FORMAT",
- ocrLang:"OCR LANGUAGE (SUP / IDX)",ocrMode:"OCR MODE",ocrFast:"Fast — large sheets",
- ocrBalanced:"Balanced — recommended",ocrAccurate:"Accurate — one by one",
+ ocrLang:"OCR LANGUAGE (SUP / IDX)",ocrMode:"OCR MODE",ocrFast:"Fastest — large sheets",
+ ocrBalanced:"Fast + accurate — recommended",ocrAccurate:"Maximum accuracy — weak-cue verification",
  ocrWorkers:"OCR WORKERS",workersAuto:"Automatic",supRes:"SUP RESOLUTION",supFont:"SUP FONT SIZE",
  advanced:"Output & timing settings",optRepair:"Repair overlapping timing",
  optMerge:"Merge identical consecutive cues",optFixOcr:"Fix common OCR errors",
  optWrap:"Wrap lines to 42 characters",optIncludeFailed:"Include failed OCR cues as [OCR?]",
  optRemoveSdh:"Remove sound descriptions [SDH]",offsetSec:"TIME SHIFT (SECONDS)",timingScale:"TIMING SCALE (%)",
- ocrNote:"SUP/IDX are read with OCR on this device. Duplicate images are read once, several cues share one OCR sheet, and workers run in parallel. Internet is needed when a language model is first downloaded.",
+ ocrNote:"SUP/IDX are read with OCR on this device. Text masks are soft grayscale, scaling follows line height, duplicates are read once, sheets are width-sorted for density, workers run in parallel, and only weak cues are verified again. Internet is needed when a language model is first downloaded.",
  convertNow:"Convert now",cancel:"Cancel",reset:"Reset",downloadAll:"Download all",
  show:"SHOW",filterAll:"All cues",filterLow:"Low confidence",filterFailed:"Failed OCR",
  reocr:"Re-OCR weak cues",download:"Download",
@@ -2643,22 +3292,34 @@ function renderPreflight(){
    return `<figure class="thumb">${src?`<img alt="" src="${src}">`:""}
     <figcaption>${fmtClock(cue.start)} · ${escapeHtml(t("sampleCues"))}</figcaption></figure>`;}).join("");
   $("preflightNote").textContent=uiLang==="id"?
-   "Thumbnail ini adalah mask teks yang akan dibaca OCR. Bila teks terlihat jelas di sini, OCR punya bahan yang baik.":
-   "These thumbnails are the text masks OCR will read. If text is clear here, OCR has good material.";}
+   "Thumbnail ini adalah mask teks yang akan dibaca OCR. Bila teks terlihat jelas di sini, OCR punya bahan yang baik. Worker disiapkan di latar belakang.":
+   "These thumbnails are the text masks OCR will read. If text is clear here, OCR has good material. Workers are warming up in the background.";
+  scheduleOcrPrewarm();}
  else{$("thumbStrip").innerHTML="";
   $("preflightNote").textContent=parsed.cues[0]?plainText(parsed.cues[0].text):"";}}
-function ocrOptionsForJob(job){
+function ocrOptionsForJob(job,parsed){
  return{lang:$("ocrLang").value,mode:$("ocrMode").value,
   workers:$("ocrWorkers").value,fileName:job.name,uiLang,
+  trackLang:parsed?.track?.language||job.trackLanguage||null,
   fixOcr:$("optFixOcr").checked,detectScript:true};}
+let ocrPrewarmTimer=null;
+function scheduleOcrPrewarm(){
+ clearTimeout(ocrPrewarmTimer);
+ ocrPrewarmTimer=setTimeout(()=>{
+  if(converting||document.hidden)return;
+  const job=selectedJob();if(!job||job.kind==="text"||job.kind==="incomplete")return;
+  if($("targetSel").value==="sup"&&job.kind==="sup")return;
+  const inspected=inspectedCache.get(job.id);
+  prewarmOcr(ocrOptionsForJob(job,inspected?.parsed));
+ },650);}
 async function testOcr(){
  const job=selectedJob();if(!job)return;
  const inspected=await inspectJob(job);const parsed=inspected?.parsed;
  if(!parsed||!(parsed.kind==="sup"||parsed.kind==="vobsub"))return;
- const samples=sampleEvenly(parsed.cues,12);
+ const samples=sampleUniqueCues(parsed.cues,12);
  $("testOcrBtn").disabled=true;$("preflightNote").textContent=t("testRunning");
  try{
-  const result=await runOcr(samples,ocrOptionsForJob(job),
+  const result=await runOcr(samples,ocrOptionsForJob(job,parsed),
    progress=>{$("preflightNote").textContent=
     `${t("testRunning")} ${progress.done||0}/${progress.total||samples.length}`;},
    {cancelled:false});
@@ -2717,20 +3378,23 @@ async function convertAll(){
      ocrStats:null,sourceImageCues:parsed.cues,validation:[]});
     jobProgress(1);continue;}
    if(parsed.kind==="sup"||parsed.kind==="vobsub"){
-    sourceImageCues=parsed.cues;ocrOpts=ocrOptionsForJob(job);
+    sourceImageCues=parsed.cues;ocrOpts=ocrOptionsForJob(job,parsed);
     const ocr=await runOcr(parsed.cues,ocrOpts,progress=>{
      if(progress.stage==="loading-ocr"){
       $("convStatus").textContent=`${t("loadingOcr")} ${progress.message||""}`;return;}
      if(progress.stage==="detect-language"){
       $("convStatus").textContent=t("detectLanguage");return;}
      jobProgress(0.05+0.9*(progress.percent||0)/100);
-     $("convStatus").textContent=
+     $("convStatus").textContent=progress.stage==="ocr-retry"?
+      `${t("ocrRunning")} ${job.name}: ${uiLang==="id"?"verifikasi cue lemah":"verifying weak cues"} ${progress.retryDone||0}/${progress.retryTotal||0} · ${Math.round(progress.percent||0)}%`:
       `${t("ocrRunning")} ${job.name}: ${progress.done}/${progress.total} ${t("uniqueImages")} · ${Math.round(progress.percent||0)}%`;
      $("convStats").innerHTML=[
       statHtml(progress.lang||"-",t("language")),
       statHtml(progress.workers||"-",t("workers")),
       statHtml(progress.rate?progress.rate.toFixed(1):"-",t("perSecond")),
-      statHtml(progress.eta?fmtClock(progress.eta*1000):"-",t("eta"))].join("");},
+      statHtml(progress.eta?fmtClock(progress.eta*1000):"-",t("eta")),
+      statHtml(progress.retries||0,t("ocrVerified")),
+      statHtml(progress.cacheHits||0,t("ocrCacheHits"))].join("");},
      convertToken);
     cues=ocr.cues;ocrStats=ocr.stats;
     if($("optIncludeFailed").checked)
@@ -2784,7 +3448,9 @@ function renderResults(){
    badges.push(`<span class="badge">${t("avgConfidence")} ${Math.round(result.ocrStats.avgConfidence)}%</span>`);
    badges.push(`<span class="badge">${result.ocrStats.unique} ${t("uniqueImages")}</span>`);
    if(result.ocrStats.low)badges.push(`<span class="badge low">${result.ocrStats.low} ${t("lowConfidence")}</span>`);
-   if(result.ocrStats.failed)badges.push(`<span class="badge failed">${result.ocrStats.failed} ${t("failedCues")}</span>`);}
+   if(result.ocrStats.failed)badges.push(`<span class="badge failed">${result.ocrStats.failed} ${t("failedCues")}</span>`);
+   if(result.ocrStats.retries)badges.push(`<span class="badge">${result.ocrStats.retries} ${t("ocrVerified")}</span>`);
+   if(result.ocrStats.cacheHits)badges.push(`<span class="badge">${result.ocrStats.cacheHits} ${t("ocrCacheHits")}</span>`);}
   if(result.report?.merged)badges.push(`<span class="badge">${result.report.merged} ${t("merged")}</span>`);
   if(result.report?.overlapsFixed)badges.push(`<span class="badge">${result.report.overlapsFixed} ${t("overlaps")}</span>`);
   badges.push(result.validation?.length?
@@ -2860,14 +3526,14 @@ async function reocrWeak(){
  const result=convertResults.find(r=>String(r.id)===String(editorResultId));
  if(!result?.sourceImageCues)return;
  const weak=result.cues.map((cue,index)=>({cue,index}))
-  .filter(({cue})=>!cue.text||(cue.confidence??100)<65);
+  .filter(({cue})=>!cue.text||(cue.confidence??100)<82||ocrTextSuspicion(cue.text,result.ocrStats?.lang||"eng")>0);
  if(!weak.length){toast(t("noCuesFilter"));return;}
  $("reocrBtn").disabled=true;toast(t("reocrRunning"));
  try{
   const imageCues=weak.map(({cue,index})=>
    result.sourceImageCues[cue.sourceIndex??index]).filter(Boolean);
   const opts={...(result.ocrOpts||{}),mode:"accurate",
-   lang:result.ocrStats?.lang||$("ocrLang").value,uiLang};
+   lang:result.ocrStats?.lang||$("ocrLang").value,uiLang,force:true};
   const ocr=await runOcr(imageCues,opts,()=>{},{cancelled:false});
   weak.forEach(({cue},i)=>{const out=ocr.cues[i];if(!out)return;
    const score=(text,conf)=>(text?100:0)+(conf||0)+Math.min(30,plainText(text).length);
@@ -3049,7 +3715,7 @@ function init(){
  fillSelect($("wantSel"),WANT_FORMATS.map(v=>[v,FORMAT_LABELS[v]]),"srt");
  fillSelect($("targetSel"),WANT_FORMATS.map(v=>[v,FORMAT_LABELS[v]]),"srt");
  fillSelect($("trFormat"),WANT_FORMATS.filter(v=>v!=="sup").map(v=>[v,FORMAT_LABELS[v]]),"srt");
- fillSelect($("ocrLang"),OCR_LANGS.map(([v,label])=>[v,v==="auto"?(uiLang==="id"?"Auto — dari nama file / aksara":"Auto — filename / script"):label]),"auto");
+ fillSelect($("ocrLang"),OCR_LANGS.map(([v,label])=>[v,v==="auto"?(uiLang==="id"?"Auto — track / nama file / sampel":"Auto — track / filename / sample"):label]),"auto");
  fillSelect($("trFrom"),TRANSLATE_LANGS,"auto");
  fillSelect($("trTo"),TRANSLATE_LANGS.filter(([v])=>v!=="auto"),uiLang==="id"?"id":"en");
  document.querySelectorAll("#mainNav button").forEach(btn=>
@@ -3072,6 +3738,8 @@ function init(){
   const job=selectedJob();if(!job)return;job.trackIndex=+$("trackSel").value;
   await inspectJob(job,true);renderFileList();renderPreflight();};
  $("testOcrBtn").onclick=testOcr;
+ ["ocrLang","ocrMode","ocrWorkers","targetSel"].forEach(id=>
+  $(id).addEventListener("change",scheduleOcrPrewarm));
  $("convertBtn").onclick=convertAll;
  $("cancelBtn").onclick=async()=>{convertToken.cancelled=true;await terminateOcrPool();};
  $("clearConvert").onclick=async()=>{
